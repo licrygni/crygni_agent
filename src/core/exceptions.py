@@ -1,94 +1,52 @@
-
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
+from redis.exceptions import RedisError
+from sqlalchemy.exc import IntegrityError
+from starlette.exceptions import HTTPException
 
-
-# ========================================
-# 自定义业务异常
-# ========================================
-
-# 定义常用的错误码，错误消息
-ERROR_CODE_400 = 400
-ERROR_MSG_400 = "参数错误"
-ERROR_CODE_401 = 404
-ERROR_MSG_401 = "未授权"
-ERROR_CODE_403 = 500
-ERROR_MSG_403 = "服务器内部错误"
-
-ERR_PERM_NOT_FOUND = 40003
-ERROR_PERM_NOT_FOUND_MSG = "权限不存在"
 
 class BizException(Exception):
-    """
-    自定义业务异常类。
-
-    code: 业务异常状态码
-    message: 异常提示信息
-    """
-
-    def __init__(
-        self,
-        code: int = 400,
-        message: str = "业务处理失败"
-    ):
+    def __init__(self, code: int = 400, message: str = "业务处理失败"):
+        super().__init__(message)
         self.code = code
         self.message = message
 
-        super().__init__(message)
 
+def error_response(code: int, message: str):
+    headers = {"WWW-Authenticate": "Bearer"} if code == 401 else {}
+    return JSONResponse(
+        status_code=code, headers=headers, content={"code": code, "message": message, "data": None}
+    )
 
-# ========================================
-# 注册全局异常处理器
-# ========================================
 
 def register_exception_handlers(app: FastAPI) -> None:
-    """
-    统一注册全局异常处理器。
-    """
-
-    # ------------------------------------
-    # 业务异常处理
-    # ------------------------------------
-
     @app.exception_handler(BizException)
-    async def biz_exception_handler(
-        request: Request,
-        exc: BizException
-    ):
-        """
-        处理自定义业务异常。
-        """
+    async def biz_exception_handler(request: Request, exc: BizException):
+        return error_response(exc.code, exc.message)
 
-        return JSONResponse(
-            status_code=200,
-            content={
-                "code": exc.code,
-                "message": exc.message,
-                "data": None
-            }
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return error_response(
+            exc.status_code, "请先登录" if exc.status_code == 401 else str(exc.detail)
         )
 
-    # ------------------------------------
-    # 全局未知异常处理
-    # ------------------------------------
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, exc: RequestValidationError):
+        # 不回显密码、令牌和请求正文
+        field = ".".join(map(str, exc.errors()[0]["loc"]))
+        return error_response(422, f"请检查请求参数 {field}")
+
+    @app.exception_handler(IntegrityError)
+    async def conflict(request: Request, exc: IntegrityError):
+        return error_response(409, "数据重复或仍被其他资源引用")
+
+    @app.exception_handler(RedisError)
+    async def redis_unavailable(request: Request, exc: RedisError):
+        return error_response(503, "验证码服务暂时不可用")
 
     @app.exception_handler(Exception)
-    async def global_exception_handler(
-        request: Request,
-        exc: Exception
-    ):
-        """
-        处理未被捕获的其他异常。
-        """
-
-        logger.exception(f"Unhandled exception: {exc}")
-
-        return JSONResponse(
-            status_code=500,
-            content={
-                "code": 500,
-                "message": "服务器内部错误",
-                "data": None
-            }
-        )
+    async def global_exception_handler(request: Request, exc: Exception):
+        logger.error("请求失败 {} {}", request.url.path, type(exc).__name__)
+        return error_response(500, "服务器内部错误")

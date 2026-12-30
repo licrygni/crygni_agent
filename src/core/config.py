@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     # 日志配置
     # ====================================
 
+    # 留空时只提供本地原文检索。模型连接信息限部署方配置。
+    LLM_BASE_URL: str = ""
+    LLM_MODEL: str = ""
+    LLM_API_KEY: SecretStr = SecretStr("")
+    LLM_TIMEOUT: int = 60
+    LLM_ALLOWED_BASE_URLS: str = ""
+    MODEL_MASTER_KEY: SecretStr = SecretStr("")
+
     LOG_LEVEL: str = "INFO"
     LOG_TO_FILE: bool = False
     LOG_DIR: str = "logs"

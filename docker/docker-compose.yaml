@@ -7,14 +7,14 @@ services:
     container_name: mysql
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}" # root 初始密码
-      MYSQL_DATABASE: "chenguang" # 默认创建的数据库名称
+      MYSQL_ROOT_PASSWORD: "${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-chenguang}"
       TZ: Asia/Shanghai # 设置时区为东八区
     command: # 设置服务端默认字符集与排序规则为 UTF-8 (utf8mb4)
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
     ports:
-      - "3306:3306" # 映射宿主机 3306 端口
+      - "127.0.0.1:3306:3306" # 映射宿主机 3306 端口
     volumes:
       - ./mysql_data:/var/lib/mysql # 挂载当前目录下的 mysql_data 目录
 
@@ -25,9 +25,16 @@ services:
     image: redis:7.2 # 指定 Redis 稳定版
     container_name: redis
     restart: always
-    command: redis-server --appendonly yes # 开启 AOF 持久化，确保数据真正落地到硬盘
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"
+    # 密码通过标准输入传给 Redis，不放进启动命令的参数里。
+    command:
+      - sh
+      - -ec
+      - |
+        printf 'requirepass "%s"\n' "$$REDIS_PASSWORD" | docker-entrypoint.sh redis-server - --appendonly yes
     ports:
-      - "6379:6379" # 映射宿主机默认 6379 端口
+      - "127.0.0.1:6379:6379" # 映射宿主机默认 6379 端口
     volumes:
       - ./redis:/data # 挂载数据到当前目录下的 redis 目录
 
@@ -39,12 +46,12 @@ services:
     container_name: minio
     restart: always
     environment:
-      MINIO_ROOT_USER: "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}"
-      MINIO_ROOT_PASSWORD: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}"
+      MINIO_ROOT_USER: "${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY in .env}"
+      MINIO_ROOT_PASSWORD: "${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY in .env}"
       TZ: Asia/Shanghai
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - ./minio_data:/data

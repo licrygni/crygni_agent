@@ -29,7 +29,7 @@ if config.config_file_name is not None:
 # target_metadata = mymodel.Base.metadata
 # 指定自己的orm 模型的元数据
 # 并且，每自己写一个orm模块就可以导入模块
-from src.modules.user.model import User
+from src.core import models  # noqa: F401  导入全部业务表
 from src.core.base_model import Base
 target_metadata = Base.metadata
 

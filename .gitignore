@@ -1,7 +1,12 @@
 .env
+.local/
 __pycache__/
 *.py[cod]
 docker/minio_data/
 docker/mysql_data/
 docker/redis/*.rdb
 docker/redis/appendonly*
+
+.env.*
+!.env.example
+*.env.local

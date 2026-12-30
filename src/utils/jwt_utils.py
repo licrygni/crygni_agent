@@ -1,16 +1,16 @@
 from datetime import datetime, timedelta, timezone
+
 import jwt
-from jwt import DecodeError
-from jwt import InvalidSignatureError
-from jwt import ExpiredSignatureError
+from fastapi.security import HTTPBearer
+from jwt import DecodeError, ExpiredSignatureError, InvalidSignatureError
+
 from src.core.config import settings
 from src.core.exceptions import BizException
 
 ALGORITHM = "HS256"
 
-# 配置OAuth2 Bearer 模式
-from fastapi.security import OAuth2PasswordBearer
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+
+oauth2_scheme = HTTPBearer(auto_error=False)
 
 
 def _get_signing_key() -> str:
@@ -38,7 +38,9 @@ def decode_jwt(token: str) -> dict:
     """解析jwt token"""
     signing_key = _get_signing_key()
     try:
-        payload = jwt.decode(token, key=signing_key, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token, key=signing_key, algorithms=[ALGORITHM], options={"require": ["sub", "exp"]}
+        )
         return payload
     except ExpiredSignatureError:
         raise BizException(code=401, message="token已过期")

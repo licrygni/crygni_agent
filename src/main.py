@@ -1,25 +1,38 @@
-
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from loguru import logger
 
+from src.core import models  # noqa: F401
 from src.core.config import get_settings
-from src.core.logger import setup_logger
 from src.core.exceptions import register_exception_handlers
-
+from src.core.logger import setup_logger
 from src.infra.database import engine
-
+from src.infra.minin_client import ensure_bucket_exists
+from src.infra.redis_cache import redis_pool
 from src.middlewares.logging import LoggingMiddleware
-from src.modules.user.api import router as user_router
-from src.modules.captcha.api import router as captcha_router
+from src.modules.agent.api import router as agent_router
 from src.modules.auth.api import router as auth_router
+from src.modules.captcha.api import router as captcha_router
+from src.modules.chat.api import router as chat_router
+from src.modules.conversation.api import router as conversation_router
+from src.modules.document.api import router as document_router
+from src.modules.file.api import router as file_router
+from src.modules.knowledge.api import router as knowledge_router
+from src.modules.model_provider.api import router as model_provider_router
+from src.modules.permission.api import legacy as old_permission_router
 from src.modules.permission.api import router as permission_router
+from src.modules.retrieval.api import router as retrieval_router
+from src.modules.role.api import legacy as old_role_router
 from src.modules.role.api import router as role_router
+from src.modules.user.api import router as user_router
+from src.workers.document_tasks import recover_tasks
 
 # ========================================
 # 1. 应用生命周期管理
 # ========================================
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -36,32 +49,35 @@ async def lifespan(app: FastAPI):
     # 获取项目配置
     settings = get_settings()
 
-    logger.info(
-        f"{settings.APP_NAME} 启动... | "
-        f"使用环境: {settings.APP_ENV}"
-    )
+    logger.info(f"{settings.APP_NAME} 启动... | 使用环境: {settings.APP_ENV}")
 
+    worker = None
     try:
-
         # ================================
         # 应用启动阶段
         # ================================
 
-        # 后续可以在这里初始化 Redis
-        # 后续可以在这里初始化 MinIO
-        # 后续可以在这里加载其他资源
+        # 确保桶的存在
+        try:
+            await asyncio.to_thread(ensure_bucket_exists)
+        except Exception as e:
+            logger.error(f"minio 桶创建失败：{e}")
 
-        # 应用启动成功，开始处理请求
+        worker = asyncio.create_task(recover_tasks())
         yield
 
     finally:
-
         # ================================
         # 应用关闭阶段
         # ================================
 
         logger.info("正在关闭数据库连接池...")
 
+        if worker:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
+        await redis_pool.disconnect()
         # 释放异步数据库连接池
         await engine.dispose()
 
@@ -71,6 +87,7 @@ async def lifespan(app: FastAPI):
 # ========================================
 # 2. 创建 FastAPI 应用
 # ========================================
+
 
 def create_app() -> FastAPI:
     """
@@ -83,7 +100,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.APP_NAME,
         version="1.0.0",
-        debug=settings.APP_DEBUG,
+        debug=False,
         lifespan=lifespan,
     )
 
@@ -103,12 +120,25 @@ def create_app() -> FastAPI:
     # 注册业务路由
     # ================================
 
-    # 后续导入业务路由
-    app.include_router(user_router,prefix="/api/v1")
-    app.include_router(captcha_router, prefix="/api/v1/captcha")
-    app.include_router(auth_router, prefix="/api/v1/auth")
-    app.include_router(permission_router, prefix="/api/v1/permission")
-    app.include_router(role_router, prefix="/api/v1/role")
+    # 首版业务路由，每个模块只维护自己的资源路径。
+    app.include_router(user_router, prefix="/api/v1")
+    app.include_router(captcha_router, prefix="/api/v1")
+    app.include_router(captcha_router, prefix="/api/v1/captcha", include_in_schema=False)
+    app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(auth_router, prefix="/api/v1/auth", include_in_schema=False)
+    app.include_router(permission_router, prefix="/api/v1")
+    app.include_router(old_permission_router, prefix="/api/v1")
+    app.include_router(role_router, prefix="/api/v1")
+    app.include_router(old_role_router, prefix="/api/v1")
+
+    app.include_router(file_router, prefix="/api/v1")
+    app.include_router(knowledge_router, prefix="/api/v1")
+    app.include_router(document_router, prefix="/api/v1")
+    app.include_router(retrieval_router, prefix="/api/v1")
+    app.include_router(model_provider_router, prefix="/api/v1")
+    app.include_router(agent_router, prefix="/api/v1")
+    app.include_router(conversation_router, prefix="/api/v1")
+    app.include_router(chat_router, prefix="/api/v1")
 
     # ================================
     # 根路由
@@ -116,9 +146,7 @@ def create_app() -> FastAPI:
 
     @app.get("/")
     async def root():
-        return {
-            "message": "Hello World"
-        }
+        return {"message": "Hello World"}
 
     return app
 

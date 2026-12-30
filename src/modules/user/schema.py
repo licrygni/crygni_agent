@@ -1,33 +1,42 @@
-from pydantic import BaseModel, EmailStr
-from typing import List
+from pydantic import BaseModel, EmailStr, Field, model_validator
+
 from src.modules.role.schema import RoleRead
 
-class UserCreate(BaseModel):
-    username: str
-    email: EmailStr
-    password: str
+
+class UserCreate(BaseModel, extra="forbid"):
+    username: str = Field(min_length=1, max_length=50)
+    email: EmailStr = Field(max_length=100)
+    password: str = Field(min_length=1, max_length=72)
 
 
-class UserRead(BaseModel):
+class UserUpdate(BaseModel, extra="forbid"):
+    email: EmailStr | None = Field(None, max_length=100)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        if not self.model_fields_set or any(
+            getattr(self, k) is None for k in self.model_fields_set
+        ):
+            raise ValueError("请提供邮箱或启用状态")
+        return self
+
+
+class UserRead(BaseModel, from_attributes=True):
     id: int
     username: str
     email: str
     is_active: bool
 
 
-    #从orm模型中读取数据时，需要设置from_attributes=True
-    # 相当于java以前的 beanutils.copyProperties方法
-    model_config = {"from_attributes": True}
-
-class UserWithRolesRead(BaseModel):
-    id: int
-    username: str
-    email: str
-    is_active: bool
-    roles: List[RoleRead] = []
-
-    model_config = {"from_attributes": True}
+class CurrentUserRead(UserRead):
+    role_codes: list[str]
+    permission_codes: list[str]
 
 
-class UserAssignRoles(BaseModel):
-    role_ids: List[int]
+class UserWithRolesRead(UserRead):
+    roles: list[RoleRead]
+
+
+class UserAssignRoles(BaseModel, extra="forbid"):
+    role_ids: list[int]
