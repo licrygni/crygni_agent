@@ -4,16 +4,13 @@ import math
 
 from sqlalchemy import select
 
-from src.core.authorization import permission_codes
 from src.core.exceptions import BizException
 from src.infra.database import SessionLocal
 from src.infra.milvus import Milvus
 from src.modules.document.model import Chunk
-from src.modules.knowledge.service import KnowledgeService
 from src.modules.model_provider.embedding import embed_query, model_space
 from src.modules.retrieval.schema import Hit
 from src.modules.retrieval.service import KeywordQuery, spans, terms
-from src.modules.user.model import User
 
 
 async def check_space(db, bases):
@@ -28,17 +25,14 @@ async def check_space(db, bases):
     return space
 
 
-async def verified_hits(user_id, bases, rows, parsed, options):
+async def verified_hits(source, bases, rows, parsed, options):
     # 外部调用期间可能发生撤权、删除、停用或原子切换，重新开启一个读事务。
     async with SessionLocal() as db:
-        user = await db.get(User, user_id)
-        if not user or not user.is_active or "kb:read" not in permission_codes(user):
-            raise BizException(403, "当前账号已无知识库访问权")
-        kb = KnowledgeService(db, user)
+        kb = await source.fresh(db)
         versions = {
             b.id: b.active_index
             for b in await kb.repo.list_bases(list(bases))
-            if kb.allowed(b.access)
+            if kb.can_read_base(b)
         }
         if any(bases[i].active_index != v for i, v in versions.items()):
             raise BizException(409, "索引刚刚更新，请重新检索")
@@ -84,7 +78,7 @@ async def verified_hits(user_id, bases, rows, parsed, options):
 
 
 async def vector_hits(kb, kb_ids, query, options, expected_space):
-    bases = {b.id: b for b in await kb.repo.list_bases(kb_ids) if kb.allowed(b.access)}
+    bases = {b.id: b for b in await kb.repo.list_bases(kb_ids) if kb.can_read_base(b)}
     if not bases:
         return []
     space = await check_space(kb.db, list(bases.values()))
@@ -116,7 +110,7 @@ async def vector_hits(kb, kb_ids, query, options, expected_space):
                     rows.append((min(1.0, score), int(row["chunk"]), int(row["part"]), did, bid))
             if len(found) == limit and float(found[-1]["distance"]) >= options.score_threshold:
                 more = True
-        hits = await verified_hits(kb.user.id, bases, rows, parsed, options)
+        hits = await verified_hits(kb, bases, rows, parsed, options)
         if len(hits) == options.top_k or not more or limit == 16384:
             return hits
         limit = min(limit * 2, 16384)

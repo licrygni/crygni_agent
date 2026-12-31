@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from src.core.authorization import require_permissions
 from src.core.base_schema import PageResult, ResponseSchema
 from src.core.deps import PageParams
+from src.core.exceptions import BizException
 from src.core.paging import page_result
 from src.infra.database import get_db
 from src.modules.knowledge.schema import AccessPolicy, KbCreate, KbPatch, KbRead
@@ -30,7 +31,7 @@ async def list_kbs(params: PageParams = Depends(), svc=Depends(reader)):
     bases = [
         b
         for b in await svc.repo.list_bases()
-        if svc.allowed(b.access) and keyword in b.name.casefold()
+        if svc.can_read_base(b) and keyword in b.name.casefold()
     ]
     return ResponseSchema(data=page_result(await svc.summaries(bases), params))
 
@@ -59,6 +60,8 @@ async def get_kb_access(kb_id: int, svc=Depends(manager)):
 @router.put("/{kb_id}/access", response_model=ResponseSchema[AccessPolicy])
 async def set_kb_access(kb_id: int, data: AccessPolicy, svc=Depends(manager)):
     kb = await svc.get(kb_id, manage=True)
+    if kb.evaluation_only:
+        raise BizException(409, "评测专用库不支持对外共享")
     await svc.validate_policy(data)
     kb.access = data.model_dump()
     await svc.repo.update(kb)

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Crygni Agent · 后端目标接口（设计草案）
-  version: 0.4.0
-  description: 规划契约，当前可调用接口见应用 /openapi.json。产品迭代见 doc/iteration-roadmap.md。V2.0 默认关键词检索，支持显式选择向量。混合检索和重排仍为预留能力。x-current-path 标识相应的旧地址，x-priority 表示开发优先级。角色与资源范围均由服务端校验。所有例子均使用虚构数据。
+  version: 0.5.0
+  description: 规划契约，当前可调用接口见应用 /openapi.json。产品迭代见 doc/iteration-roadmap.md。V3.0 默认关键词检索，支持 BM25、向量、混合检索、重排和隔离评测。x-current-path 标识相应的旧地址，x-priority 表示开发优先级。角色与资源范围均由服务端校验。所有例子均使用虚构数据。
 servers:
   - url: http://127.0.0.1:8000
     description: 本机后端，P0 方法与路径已接入
@@ -3193,7 +3193,7 @@ paths:
       tags:
         - 检索与知识库命中测试
       summary: 检索测试
-      description: 【P0 · 新增】目标权限 kb:read。限制在本库，身份由服务端确定。vector 需有效索引，hybrid 或非空重排模型 ID 返回 409。无可见证据返回 200，hits 为空数组。
+      description: 【P0 · 新增】目标权限 kb:read。限制在本库，身份由服务端确定。vector 与 hybrid 需有效索引，重排需可用的 rerank 模型。无可见证据返回 200，hits 为空数组。
       x-priority: P0
       x-permission: kb:read
       x-design-status: 新增
@@ -5204,9 +5204,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 建立测试集
-      description: 【P1 · 新增】目标权限 evaluation:manage。限授权测试空间。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。限授权测试空间。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       requestBody:
         required: true
@@ -5250,9 +5250,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 测试集列表
-      description: 【P1 · 新增】目标权限 evaluation:manage。按名称查询本人测试集。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。按名称查询本人测试集。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: page
@@ -5310,9 +5310,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 添加用例
-      description: 【P1 · 新增】目标权限 evaluation:manage。确认文档来自同一测试库。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。确认文档来自同一测试库。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: dataset_id
@@ -5362,9 +5362,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 查看用例
-      description: 【P1 · 新增】目标权限 evaluation:manage。按问题搜索。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。按问题搜索。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: dataset_id
@@ -5431,9 +5431,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 启动实验
-      description: 【P1 · 新增】目标权限 evaluation:manage。非空数据集才可运行，后台处理。 同一用户与资源下的同一动作，24 小时内重试请复用原幂等键。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。非空数据集才可运行，后台处理。 同一用户与资源下的同一动作，24 小时内重试请复用原幂等键。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: Idempotency-Key
@@ -5504,9 +5504,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 同组实验对比
-      description: 【P1 · 新增】目标权限 evaluation:manage。仅同一数据与索引版本可直接比较。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。仅同一数据与索引版本可直接比较。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: dataset_id
@@ -5516,6 +5516,11 @@ paths:
             type: integer
             minimum: 1
             maximum: 9007199254740991
+        - name: group_key
+          in: query
+          required: false
+          schema:
+            type: string
         - name: page
           in: query
           required: false
@@ -5564,9 +5569,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 获取指标
-      description: 【P1 · 新增】目标权限 evaluation:manage。读取本人实验进度及结果。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。读取本人实验进度及结果。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: run_id
@@ -5611,9 +5616,9 @@ paths:
       tags:
         - 检索评测与权限回归
       summary: 查看逐题结果
-      description: 【P1 · 新增】目标权限 evaluation:manage。筛选失败样本。
+      description: 【P1 · 新增】目标权限 evaluation:manage & kb:manage & kb:read。筛选失败样本。
       x-priority: P1
-      x-permission: evaluation:manage
+      x-permission: evaluation:manage & kb:manage & kb:read
       x-design-status: 新增
       parameters:
         - name: run_id
@@ -6304,6 +6309,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        evaluation_only:
+          type: boolean
+          default: false
+          description: 仅限所有者在隔离空间评测，不可绑定助手。
         name:
           type: string
           minLength: 1
@@ -6351,6 +6360,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        evaluation_only:
+          type: boolean
+          default: false
+          description: 仅限所有者在隔离空间评测，不可绑定助手。
         vector_status:
           type: string
           enum: [off, idle, queued, processing, failed, ready]
@@ -6914,6 +6927,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rewrite:
+          type: boolean
+          default: false
+        parent_context:
+          type: boolean
+          default: false
         query:
           type: string
           minLength: 1
@@ -6927,11 +6946,12 @@ components:
           type: number
           minimum: 0
           maximum: 1
-          description: 省略时，关键词模式取 0.55，向量模式取 0.54。
+          description: 默认关键词 0.55，BM25 0.20，向量 0.54，混合 0.40。
         mode:
           type: string
           enum:
             - keyword
+            - bm25
             - vector
             - hybrid
           default: keyword
@@ -6941,13 +6961,22 @@ components:
               minimum: 1
               maximum: 9007199254740991
             - type: 'null'
-      description: V1.0 仅支持 keyword，rerank_model_id 只能省略或为 null。vector 计划在 V2.0 开放，hybrid 和重排计划在 V3.0 开放。
+      description: 两路召回按名次融合。重排、改写与回取父段独立可选。
       required:
         - query
     Hit:
       type: object
       additionalProperties: false
       properties:
+        evidence:
+          type: [string, 'null']
+        ranks:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 1
+        rerank_score:
+          type: [number, 'null']
         chunk_id:
           type: integer
           minimum: 1
@@ -6981,6 +7010,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        timings_ms:
+          type: object
+          additionalProperties:
+            type: integer
+        rerank_pairs:
+          type: integer
+        cost:
+          type: [number, 'null']
         hits:
           type: array
           items:
@@ -6988,7 +7025,7 @@ components:
         elapsed_ms:
           type: integer
           minimum: 0
-      description: 按最终分数降序，分数相同按 chunk_id 升序。无可见依据返回空数组。
+      description: 选用重排时按 rerank_score 降序，保留原 score 和各路名次。无可见依据返回空数组。
       required:
         - hits
         - elapsed_ms
@@ -6996,6 +7033,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rewrite:
+          type: boolean
+          default: false
+        parent_context:
+          type: boolean
+          default: false
         name:
           type: string
           minLength: 1
@@ -7057,11 +7100,12 @@ components:
           type: number
           minimum: 0
           maximum: 1
-          description: 省略时，关键词模式取 0.55，向量模式取 0.54。
+          description: 默认关键词 0.55，BM25 0.20，向量 0.54，混合 0.40。
         mode:
           type: string
           enum:
             - keyword
+            - bm25
             - vector
             - hybrid
           default: keyword
@@ -7071,7 +7115,7 @@ components:
               minimum: 1
               maximum: 9007199254740991
             - type: 'null'
-      description: 选择内置原文检索（model_id=1，extractive）或可用的 llm。V1.0 仅允许 keyword 和空重排配置。发布前，绑定的库中须至少有一份发布者可读的可用文档。
+      description: 选择内置原文检索（model_id=1，extractive）或可用的 llm。禁止绑定评测库。发布前，绑定的库中须至少有一份发布者可读的可用文档。
       required:
         - name
         - model_id
@@ -7137,9 +7181,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rerank_model_id:
+          type: [integer, 'null']
         mode:
           type: string
-          enum: [keyword, vector]
+          enum: [keyword, bm25, vector, hybrid]
         model_id:
           type: integer
         id:
@@ -7890,12 +7936,20 @@ components:
       type: object
       additionalProperties: false
       properties:
+        expect_empty:
+          type: boolean
+          default: false
+        expected_excerpt:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 900
         query:
           type: string
           minLength: 1
           maxLength: 2000
         persona:
           type: string
+          enum: [employee, hr_admin]
           minLength: 1
           maxLength: 100
         expected_document_ids:
@@ -7905,6 +7959,7 @@ components:
             minimum: 1
             maximum: 9007199254740991
           uniqueItems: true
+          maxItems: 100
         forbidden_document_ids:
           type: array
           items:
@@ -7912,7 +7967,8 @@ components:
             minimum: 1
             maximum: 9007199254740991
           uniqueItems: true
-      description: persona 如 employee、hr_admin。正负集合不相交，不能同时为空。
+          maxItems: 100
+      description: 正负集合不相交。同时为空需显式 expect_empty，预期原句须在正例文档中。
       required:
         - query
         - persona
@@ -7941,6 +7997,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rewrite:
+          type: boolean
+          default: false
+        parent_context:
+          type: boolean
+          default: false
         dataset_id:
           type: integer
           minimum: 1
@@ -7957,11 +8019,12 @@ components:
           type: number
           minimum: 0
           maximum: 1
-          default: 0.55
+          description: 默认关键词 0.55，BM25 0.20，向量 0.54，混合 0.40。
         mode:
           type: string
           enum:
             - keyword
+            - bm25
             - vector
             - hybrid
           default: keyword
@@ -7979,6 +8042,21 @@ components:
       type: object
       additionalProperties: false
       properties:
+        group_key:
+          type: string
+        index_version:
+          type: [string, 'null']
+        config:
+          type: object
+          description: 本次生效的检索参数
+        metrics:
+          type: object
+          description: 命中、空结果、MRR、P95、分阶段耗时、重排对数和费用
+        created_at:
+          type: string
+          format: date-time
+        error:
+          type: [string, 'null']
         id:
           type: integer
           minimum: 1
@@ -8023,6 +8101,12 @@ components:
             - type: 'null'
       description: 无分母或未完成时比率为 null。失败样本不计为通过。
       required:
+        - group_key
+        - index_version
+        - config
+        - metrics
+        - created_at
+        - error
         - id
         - dataset_id
         - revision
@@ -8037,6 +8121,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        detail:
+          type: object
+          description: 判定、原句排名、各路名次、阶段耗时和费用，不返回正文。
         case_id:
           type: integer
           minimum: 1
@@ -8060,6 +8147,7 @@ components:
           minimum: 0
       description: 不返回被禁止的原文。error 表示执行异常。
       required:
+        - detail
         - case_id
         - state
         - hit

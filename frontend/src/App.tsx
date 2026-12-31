@@ -4,6 +4,9 @@ import { useAuthStore } from "@/store/authStore";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { LoginPage } from "@/pages/LoginPage";
 
+const LiveEvaluation = React.lazy(() =>
+  import("@/pages/live/Evaluation").then((m) => ({ default: m.LiveEvaluation })),
+);
 const LiveModels = React.lazy(() => import("@/pages/live/Models").then((m) => ({ default: m.LiveModels })));
 const LiveKnowledge = React.lazy(() =>
   import("@/pages/live/Knowledge").then((m) => ({ default: m.LiveKnowledge })),
@@ -68,6 +71,7 @@ export function App() {
           <Route path="studio" element={real ? <LiveStudio /> : <AgentStudioPage />} />
           <Route path="knowledge" element={real ? <LiveKnowledge /> : <KnowledgeBasePage />} />
           <Route path="prompts" element={<PromptsPage />} />
+          {real && <Route path="evaluation" element={<LiveEvaluation />} />}
           <Route path="models" element={real ? <LiveModels /> : <ModelsPage />} />
           <Route path="system/users" element={<UsersPage />} />
           <Route path="system/roles" element={<RolesPage />} />

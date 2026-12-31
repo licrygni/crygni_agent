@@ -193,7 +193,11 @@ export function LiveChat() {
           {agent && (
             <>
               <Badge variant="blue">{agent.model_id === 1 ? "原文检索" : "模型问答"}</Badge>
-              {agent.mode === "vector" && <Badge variant="emerald">向量</Badge>}
+              {agent.mode !== "keyword" && (
+                <Badge variant="emerald">
+                  {agent.mode === "hybrid" ? "混合" : agent.mode === "bm25" ? "BM25" : "向量"}
+                </Badge>
+              )}
               <Badge>v{agent.version}</Badge>
             </>
           )}
@@ -294,7 +298,8 @@ export function LiveChat() {
             </Button>
           </div>
           <p className="text-xs text-slate-400 mt-2">
-            {agent?.mode === "vector" && "问题将发送至向量模型。"}
+            {(agent?.mode === "vector" || agent?.mode === "hybrid") && "问题将发送至向量模型。"}
+            {!!agent?.rerank_model_id && "问题和授权片段将发送至重排模型。"}
             {!agent
               ? "请选择可用的助手。"
               : agent.model_id === 1

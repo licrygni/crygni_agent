@@ -1,3 +1,4 @@
+import { ModePicker, AdvancedOptions, defaults, needsVector } from "./RetrievalSettings";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Download, Plus, Search, Upload, Trash2 } from "lucide-react";
@@ -15,6 +16,7 @@ import {
   type Policy,
   type Kb,
   type Doc,
+  type Advanced,
   type Hit,
   type Model,
   type RetrievalMode,
@@ -293,13 +295,15 @@ function IndexPanel({ kb, models }: { kb: Kb; models: Model[] }) {
   );
 }
 
-function HitTest({ kb }: { kb: Kb }) {
+function HitTest({ kb, models }: { kb: Kb; models?: Model[] }) {
+  const [advanced, setAdvanced] = useState<Advanced>({});
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<RetrievalMode>("keyword");
   const [topK, setTopK] = useState(4);
   const [threshold, setThreshold] = useState(0.55);
   const results = useAction(() =>
     api<{ hits: Hit[]; elapsed_ms: number }>("/knowledge-bases/" + kb.id + "/search", "POST", {
+      ...advanced,
       query: query.trim(),
       mode,
       top_k: topK,
@@ -310,22 +314,15 @@ function HitTest({ kb }: { kb: Kb }) {
     <Card className="p-5 space-y-3">
       <h2 className="font-semibold">检索测试</h2>
       <fieldset disabled={results.isPending} className="grid gap-4 sm:grid-cols-3 items-center text-sm">
-        <select
-          aria-label="检索方式"
-          className={selectClass}
+        <ModePicker
           value={mode}
-          onChange={(e) => {
-            const next = e.target.value === "vector" ? "vector" : "keyword";
+          ready={!!kb.active_index}
+          change={(next) => {
             setMode(next);
-            setThreshold(next === "vector" ? 0.54 : 0.55);
+            setThreshold(defaults[next]);
             results.reset();
           }}
-        >
-          <option value="keyword">关键词</option>
-          <option value="vector" disabled={!kb.active_index}>
-            向量{!kb.active_index && "（索引未就绪）"}
-          </option>
-        </select>
+        />
         <label>
           最多 {topK} 个片段
           <input
@@ -356,7 +353,17 @@ function HitTest({ kb }: { kb: Kb }) {
           />
         </label>
       </fieldset>
-      {mode === "vector" && <p className="text-xs text-slate-500">问题将发送给当前生效的向量模型。</p>}
+      <fieldset disabled={results.isPending}>
+        <AdvancedOptions
+          models={models}
+          value={advanced}
+          change={(p) => {
+            setAdvanced({ ...advanced, ...p });
+            results.reset();
+          }}
+        />
+      </fieldset>
+      {needsVector(mode) && <p className="text-xs text-slate-500">问题将发送给当前生效的向量模型。</p>}
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -387,7 +394,18 @@ function HitTest({ kb }: { kb: Kb }) {
         <div key={h.chunk_id} className="rounded-lg bg-slate-50 dark:bg-slate-800 p-4 text-sm">
           <div className="flex justify-between">
             <strong>{h.title}</strong>
-            <Badge variant="blue">{h.score.toFixed(2)}</Badge>
+            <span className="flex gap-2 flex-wrap text-xs items-center">
+              {Object.entries(h.ranks ?? {}).map(([k, r]) => (
+                <span key={k}>
+                  {k} #{r}
+                </span>
+              ))}
+              <Badge variant="blue">
+                {mode === "hybrid" ? "RRF " : ""}
+                {h.score.toFixed(3)}
+              </Badge>
+              {h.rerank_score != null && <Badge variant="emerald">重排 {h.rerank_score.toFixed(3)}</Badge>}
+            </span>
           </div>
           <p className="mt-2 whitespace-pre-wrap break-words">{h.excerpt}</p>
         </div>
@@ -406,6 +424,8 @@ export function LiveKnowledge() {
   const readModels = useAuthStore((s) => s.user?.permissions?.includes("model:read"));
   const models = useRows<Model>("/models", !!readModels);
   const embeddings = models.data?.filter((m) => m.kind === "embedding") ?? [];
+  const canEvaluate = useAuthStore((s) => s.user?.permissions?.includes("evaluation:manage"));
+  const [evaluationOnly, setEvaluationOnly] = useState(false);
   const [embeddingId, setEmbeddingId] = useState(0);
   const [selected, setSelected] = useState(0);
   const kb = bases.data?.find((x) => x.id === selected) ?? bases.data?.[0];
@@ -420,6 +440,7 @@ export function LiveKnowledge() {
   function open(type: string) {
     setPanel(type);
     setEmbeddingId(0);
+    setEvaluationOnly(false);
     setName("");
     setFile(null);
     setPolicy(openAccess);
@@ -442,6 +463,7 @@ export function LiveKnowledge() {
         const created = await api<Kb>("/knowledge-bases", "POST", {
           name: name.trim(),
           access: policy,
+          evaluation_only: evaluationOnly,
           embedding_model_id: embeddingId || null,
         });
         setSelected(created.id);
@@ -498,7 +520,10 @@ export function LiveKnowledge() {
               onClick={() => setSelected(b.id)}
             >
               <Database className="size-4 shrink-0" />
-              <span className="truncate">{b.name}</span>
+              <span className="truncate">
+                {b.name}
+                {b.evaluation_only && " · 评测"}
+              </span>
             </button>
           ))}
         </Card>
@@ -508,9 +533,13 @@ export function LiveKnowledge() {
               <h2 className="flex-1 font-semibold break-words">{kb.name}</h2>
               {kb.can_manage && (
                 <>
-                  <Button variant="secondary" onClick={() => editPolicy("/knowledge-bases/" + kb.id)}>
-                    知识库权限
-                  </Button>
+                  {kb.evaluation_only ? (
+                    <Badge variant="blue">评测专用 · 仅负责人可见</Badge>
+                  ) : (
+                    <Button variant="secondary" onClick={() => editPolicy("/knowledge-bases/" + kb.id)}>
+                      知识库权限
+                    </Button>
+                  )}
                   <Button onClick={() => open("上传文档")}>
                     <Upload className="size-4" />
                     上传文档
@@ -522,7 +551,7 @@ export function LiveKnowledge() {
               <IndexPanel key={kb.embedding_model_id} kb={kb} models={embeddings} />
             )}
             <DocumentList kb={kb} onPolicy={editPolicy} />
-            <HitTest key={kb.active_index} kb={kb} />
+            <HitTest key={kb.active_index} kb={kb} models={models.data} />
           </div>
         )}
       </div>
@@ -582,7 +611,20 @@ export function LiveKnowledge() {
             (panel === "上传文档" && !!kb?.embedding_model_id)) && (
             <p className="text-xs text-slate-500">{costHint}</p>
           )}
-          <Access value={policy} onChange={setPolicy} />
+          {panel === "新建知识库" && canEvaluate && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={evaluationOnly}
+                onChange={(e) => {
+                  setEvaluationOnly(e.target.checked);
+                  setPolicy(openAccess);
+                }}
+              />
+              评测专用库 · 仅上传虚构资料，不能绑定正式助手
+            </label>
+          )}
+          {!(panel === "新建知识库" && evaluationOnly) && <Access value={policy} onChange={setPolicy} />}
         </div>
       </Drawer>
     </Page>

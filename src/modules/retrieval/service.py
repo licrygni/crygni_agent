@@ -3,13 +3,11 @@
 import heapq
 import re
 import unicodedata
-from time import perf_counter
 
 from sqlalchemy import select
 
-from src.core.exceptions import BizException
 from src.modules.document.model import Chunk
-from src.modules.retrieval.schema import Hit, Results
+from src.modules.retrieval.schema import Hit
 
 _STOP = re.compile(
     r"请问|请告诉我|想问一下|怎么办|怎么|如何|多少|为什么|什么|可以|是否|请介绍|有关|规定|"
@@ -180,14 +178,11 @@ class RetrievalService:
         self.kb = kb_service
 
     async def search(self, kb_ids, query, options, *, expected_space=None):
-        if options.mode == "hybrid" or options.rerank_model_id is not None:
-            raise BizException(409, "暂未开放混合检索和重排")
-        start = perf_counter()
-        if options.mode == "vector":
-            from src.modules.retrieval.semantic import vector_hits
+        from src.modules.retrieval.pipeline import retrieve
 
-            hits = await vector_hits(self.kb, kb_ids, query, options, expected_space)
-            return Results(hits=hits, elapsed_ms=round((perf_counter() - start) * 1000))
+        return await retrieve(self, kb_ids, query, options, expected_space)
+
+    async def keyword_hits(self, kb_ids, query, options):
         docs = {d.id: d for d in await self.kb.visible_docs(kb_ids)}
         parsed = KeywordQuery(query)
         best = []
@@ -220,4 +215,4 @@ class RetrievalService:
                     _, _, removed = heapq.heappop(best)
                     selected.remove((removed.document_id, removed.excerpt))
         hits = [hit for _, _, hit in sorted(best, reverse=True)]
-        return Results(hits=hits, elapsed_ms=round((perf_counter() - start) * 1000))
+        return hits

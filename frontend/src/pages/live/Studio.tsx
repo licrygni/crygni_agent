@@ -1,3 +1,4 @@
+import { ModePicker, AdvancedOptions, defaults, needsVector } from "./RetrievalSettings";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Send, Save } from "lucide-react";
@@ -174,52 +175,48 @@ export function LiveStudio() {
             <div className="sm:col-span-2 space-y-2">
               <label className="block space-y-2">
                 <span>检索方式</span>
-                <select
-                  className={selectClass}
+                <ModePicker
                   value={config.mode}
-                  onChange={(e) => {
-                    const mode = e.target.value === "vector" ? "vector" : "keyword";
-                    update({ mode, score_threshold: mode === "vector" ? 0.54 : 0.55 });
-                  }}
-                >
-                  <option value="keyword">关键词</option>
-                  <option value="vector">向量 · 语义相似度</option>
-                </select>
+                  change={(mode) => update({ mode, score_threshold: defaults[mode] })}
+                />
               </label>
-              {config.mode === "vector" && (
+              <AdvancedOptions value={config} change={update} models={models.data} />
+              {needsVector(config.mode) && (
                 <p className="text-xs text-slate-500">
                   问题会发送到向量模型。所选库须有可用索引并使用同一模型版本，切换模型后请重新发布。
                 </p>
               )}
               <h3>关联知识库</h3>
               <div className="flex flex-wrap gap-2">
-                {bases.data?.map((b) => (
-                  <label
-                    key={b.id}
-                    className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 flex items-center gap-2"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={config.kb_ids.includes(b.id)}
-                      onChange={(e) =>
-                        update({
-                          kb_ids: e.target.checked
-                            ? [...config.kb_ids, b.id]
-                            : config.kb_ids.filter((i) => i !== b.id),
-                        })
-                      }
-                    />
-                    {b.name}
-                    <span className="text-xs text-slate-500">
-                      {b.document_count} 份
-                      {config.mode === "vector" &&
-                        (b.active_index
-                          ? " · " +
-                            (models.data?.find((m) => m.id === b.active_model_id)?.name || b.index_kind)
-                          : " · 索引未就绪")}
-                    </span>
-                  </label>
-                ))}
+                {bases.data
+                  ?.filter((b) => !b.evaluation_only)
+                  .map((b) => (
+                    <label
+                      key={b.id}
+                      className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 flex items-center gap-2"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={config.kb_ids.includes(b.id)}
+                        onChange={(e) =>
+                          update({
+                            kb_ids: e.target.checked
+                              ? [...config.kb_ids, b.id]
+                              : config.kb_ids.filter((i) => i !== b.id),
+                          })
+                        }
+                      />
+                      {b.name}
+                      <span className="text-xs text-slate-500">
+                        {b.document_count} 份
+                        {needsVector(config.mode) &&
+                          (b.active_index
+                            ? " · " +
+                              (models.data?.find((m) => m.id === b.active_model_id)?.name || b.index_kind)
+                            : " · 索引未就绪")}
+                      </span>
+                    </label>
+                  ))}
                 {!bases.data?.length && (
                   <Link className="text-blue-600" to="/knowledge">
                     先创建知识库并上传文档 →

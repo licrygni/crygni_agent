@@ -12,6 +12,7 @@ class KnowledgeBase(BaseModel):
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str] = mapped_column(String(500), default="")
     access: Mapped[dict] = mapped_column(JSON)
+    evaluation_only: Mapped[bool] = mapped_column(default=False, server_default="0")
     embedding_model_id: Mapped[int | None]
     embedding_space: Mapped[str | None] = mapped_column(String(64))
     active_model_id: Mapped[int | None]

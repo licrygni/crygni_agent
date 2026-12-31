@@ -22,14 +22,15 @@ class AgentService:
 
     async def validate(self, config):
         await get_model(self.db, config.model_id)
-        if config.mode == "hybrid" or config.rerank_model_id is not None:
-            raise BizException(409, "暂未开放混合检索和重排")
+        if config.rerank_model_id is not None:
+            await get_model(self.db, config.rerank_model_id, kinds=("rerank",))
         await self.kb.validate_policy(config.access)
         if len(set(config.kb_ids)) != len(config.kb_ids):
             raise BizException(422, "不能重复绑定知识库")
         for kb_id in config.kb_ids:
-            await self.kb.get(kb_id)
-        if config.mode == "vector":
+            if (await self.kb.get(kb_id)).evaluation_only:
+                raise BizException(409, "评测专用库不能绑定正式助手")
+        if config.mode in ("vector", "hybrid"):
             from src.modules.retrieval.semantic import check_space
 
             bases = await self.kb.repo.list_bases(config.kb_ids)

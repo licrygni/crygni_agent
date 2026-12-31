@@ -28,7 +28,9 @@ function ModelRow({ model, manage }: { model: Model; manage: boolean }) {
               ? "原文"
               : model.kind === "embedding"
                 ? "向量模型"
-                : "对话模型"}
+                : model.kind === "rerank"
+                  ? "重排模型"
+                  : "对话模型"}
         </Badge>
         <div className="font-semibold">{model.name}</div>
         <p className="text-sm text-slate-500">
@@ -36,7 +38,9 @@ function ModelRow({ model, manage }: { model: Model; manage: boolean }) {
             ? "选择后将发送问题、可读片段和设置范围内的历史消息。"
             : model.kind === "embedding"
               ? `${model.dimension} 维 · 索引时接收文档片段，检索时接收问题。`
-              : "只展示授权原文，向量检索仍会调用向量模型。"}
+              : model.kind === "rerank"
+                ? "接收问题与已授权候选片段，按相关性重排。"
+                : "只展示授权原文，向量检索仍会调用向量模型。"}
         </p>
       </div>
       {manage && model.kind !== "extractive" && model.enabled && (
@@ -156,6 +160,7 @@ function ProviderSettings() {
               >
                 <option value="llm">对话模型</option>
                 <option value="embedding">向量模型</option>
+                <option value="rerank">重排模型 · /rerank</option>
               </select>
               {kind === "embedding" && (
                 <Input
@@ -210,7 +215,7 @@ export function LiveModels() {
     <Page title="模型管理" subtitle="知识库使用向量模型，助手可单独选择回答方式。">
       <Notice error={models.error} />
       {models.data
-        ?.filter((m) => ["llm", "extractive", "embedding"].includes(m.kind))
+        ?.filter((m) => ["llm", "extractive", "embedding", "rerank"].includes(m.kind))
         .map((m) => (
           <ModelRow key={m.id} model={m} manage={manage} />
         ))}

@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
+  FlaskConical,
   Sparkles,
   MessageSquare,
   Sliders,
@@ -65,6 +66,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "AI 资产中心",
     items: [
       { label: "知识库 RAG", to: "/knowledge", icon: Database, studioAccess: true },
+      { label: "检索评测", to: "/evaluation", icon: FlaskConical },
       { label: "提示词模板库", to: "/prompts", icon: FileCode2, studioAccess: true },
       { label: "大模型网关", to: "/models", icon: Cpu, adminOnly: true },
     ],
@@ -84,6 +86,7 @@ const ROUTE_TITLES: Record<string, { group: string; title: string }> = {
   "/marketplace": { group: "工作台", title: "智能体广场" },
   "/chat": { group: "使用端", title: "员工对话工作台" },
   "/studio": { group: "AI 应用构建", title: "智能体编排与调试台" },
+  "/evaluation": { group: "AI 资产中心", title: "检索评测" },
   "/knowledge": { group: "AI 资产中心", title: "知识库与权限隔离 RAG" },
   "/prompts": { group: "AI 资产中心", title: "提示词工程模板库" },
   "/models": { group: "AI 资产中心", title: "大模型与网关配额" },
@@ -168,7 +171,7 @@ export function AppLayout() {
                   {mode === "real" ? "Crygni Agent" : "晨光智能体"}
                 </div>
                 <div className="text-[10px] font-mono text-slate-400 truncate">
-                  Crygni Agent · v2.0
+                  Crygni Agent · v3.0
                 </div>
               </div>
             )}
@@ -189,6 +192,7 @@ export function AppLayout() {
           {NAV_GROUPS.map((group) => {
             const visibleItems = group.items.filter((item) => {
               if (mode === "real") return canView(item.to, user);
+              if (item.to === "/evaluation") return false;
               if (item.adminOnly && !isAdmin) return false;
               if (item.studioAccess && !canStudio) return false;
               return true;

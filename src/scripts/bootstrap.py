@@ -22,6 +22,7 @@ PERMISSIONS = {
     "role:manage": "管理角色",
     "permission:manage": "管理权限",
     "kb:read": "读取知识库",
+    "evaluation:manage": "管理检索评测",
     "kb:manage": "管理知识库",
     "agent:studio": "编排助手",
     "agent:publish": "发布助手",

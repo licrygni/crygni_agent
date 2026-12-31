@@ -14,7 +14,8 @@ from src.modules.user.model import User
 
 
 class KnowledgeService:
-    def __init__(self, db, user: User):
+    def __init__(self, db, user: User, *, persona_role=None):
+        self.persona_role = persona_role
         self.db = db
         self.user = user
         self.roles = {r.id for r in user.roles}
@@ -23,6 +24,25 @@ class KnowledgeService:
 
     def allowed(self, policy: dict):
         return can_read_policy(self.roles, policy)
+
+    def can_read_base(self, base):
+        if getattr(base, "evaluation_only", False):
+            return (
+                self.owns(base)
+                and "evaluation:manage" in permission_codes(self.user)
+                and self.allowed(base.access)
+            )
+        return self.persona_role is None and self.allowed(base.access)
+
+    async def fresh(self, db):
+        user = await db.get(User, self.user.id)
+        if not user or not user.is_active or "kb:read" not in permission_codes(user):
+            raise BizException(403, "当前账号已无知识库访问权")
+        if self.persona_role is not None:
+            role = await db.get(Role, self.persona_role)
+            if not role or "kb:read" not in {p.code for p in role.permissions}:
+                raise BizException(409, "评测身份已变化")
+        return KnowledgeService(db, user, persona_role=self.persona_role)
 
     async def validate_policy(self, policy: AccessPolicy):
         ids = policy.role_ids
@@ -35,7 +55,7 @@ class KnowledgeService:
 
     async def get(self, kb_id: int, manage=False):
         kb = await self.repo.get_by_id(kb_id)
-        if not kb or not self.allowed(kb.access) or (manage and not self.owns(kb)):
+        if not kb or not self.can_read_base(kb) or (manage and not self.owns(kb)):
             raise BizException(404, "知识库不存在或无权访问")
         return kb
 
@@ -44,12 +64,13 @@ class KnowledgeService:
 
     async def visible_docs(self, kb_ids, include_pending=False):
         # 两层都要满足，先选出准入的库，再检查每个文档。
-        readable = {k.id: k for k in await self.repo.list_bases(kb_ids) if self.allowed(k.access)}
+        readable = {k.id: k for k in await self.repo.list_bases(kb_ids) if self.can_read_base(k)}
         docs = await self.repo.documents(list(readable))
         return [
             d
             for d in docs
             if self.allowed(d.access)
+            and (self.persona_role is None or can_read_policy({self.persona_role}, d.access))
             and (
                 (d.enabled and d.status == "ready")
                 or (include_pending and self.owns(readable[d.kb_id]))
@@ -75,6 +96,16 @@ class KnowledgeService:
     async def create(self, data):
         await self.validate_policy(data.access)
         kb = KnowledgeBase(owner_id=self.user.id, **data.model_dump())
+        if data.evaluation_only:
+            managers = [
+                r.id
+                for r in self.user.roles
+                if "evaluation:manage" in {p.code for p in r.permissions}
+            ]
+            if not managers:
+                raise BizException(403, "需要评测管理权限")
+            # 旧版后端只认识角色策略，避免它将专用库视为公开库。
+            kb.access = {"visibility": "restricted", "role_ids": managers}
         if kb.embedding_model_id:
             _, kb.embedding_space = await model_space(self.db, kb.embedding_model_id)
             kb.vector_status = "idle"

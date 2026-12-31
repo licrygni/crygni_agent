@@ -4,6 +4,7 @@ from src.core.idempotency import Operation
 from src.modules.agent.model import Agent, AgentVersion
 from src.modules.conversation.model import Conversation, Message
 from src.modules.document.model import Chunk, Document, DocumentTask
+from src.modules.evaluation.model import CaseResult, Dataset, EvalCase, Run
 from src.modules.file.model import File
 from src.modules.knowledge.model import KnowledgeBase, VectorCleanup
 from src.modules.model_provider.model import AIModel, Credential, Provider
@@ -25,4 +26,5 @@ __all__ = [
     "File",
     "KnowledgeBase",
     "VectorCleanup",
+    "CaseResult", "Dataset", "EvalCase", "Run",
 ]

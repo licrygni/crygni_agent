@@ -215,7 +215,7 @@ async def verify_example_retrieval(request, upload, admin, staff, public, restri
     return records
 
 
-async def scenario(client, credentials, *, baseline_json=None, vector_json=None):
+async def scenario(client, credentials, *, baseline_json=None, vector_json=None, v3_json=None):
     import re
 
     from src.main import app
@@ -241,7 +241,10 @@ async def scenario(client, credentials, *, baseline_json=None, vector_json=None)
                 {
                     (m, p)
                     for m, p in remaining
-                    if method == m and re.fullmatch(re.sub(r"\{[^}]+\}", "[0-9]+", p), root + path)
+                    if method == m
+                    and re.fullmatch(
+                        re.sub(r"\{[^}]+\}", "[0-9]+", p), root + path.partition("?")[0]
+                    )
                 }
             )
         if "json" not in r.headers.get("content-type", ""):
@@ -443,6 +446,10 @@ async def scenario(client, credentials, *, baseline_json=None, vector_json=None)
     await request("POST", "/models", admin, 409, json=model_body)
     await request("PATCH", f"/model-providers/{pid}", admin, json={"api_key": "rotated"})
 
+    from test.evaluation_qa import verify_rerank
+
+    await verify_rerank(request, admin, staff, search, route, ids, pid)
+
     model_inputs = []
 
     def upstream(req):
@@ -564,6 +571,13 @@ async def scenario(client, credentials, *, baseline_json=None, vector_json=None)
     records = await verify_example_retrieval(
         request, upload, admin, staff, public, restricted, route, ids, vector_json
     )
+    from test.evaluation_qa import exercise as evaluate_permissions
+
+    await evaluate_permissions(request, upload, admin, staff, public, restricted, kid, visible)
+    if v3_json:
+        from test.v3_qa import compare
+
+        await compare(request, upload, admin, public, restricted, v3_json)
     print("S01 · MySQL · 真实角色授权与撤权")
     report(records, backend="s01-mysql", output=baseline_json)
     check_regressions(records)
@@ -635,7 +649,10 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-json", type=Path, help="导出 S01 检索评测的汇总和逐题结果")
-    parser.add_argument("--vector-json", type=Path, help="使用本机 Embedding 和 Milvus 做对照与故障验证")
+    parser.add_argument(
+        "--vector-json", type=Path, help="使用本机 Embedding 和 Milvus 做对照与故障验证"
+    )
+    parser.add_argument("--v3-json", type=Path, help="运行本机七组检索对照实验")
     args = parser.parse_args()
     os.environ.update(
         MODEL_MASTER_KEY=Fernet.generate_key().decode(),
@@ -656,4 +673,15 @@ if __name__ == "__main__":
         LLM_MODEL="",
         LLM_BASE_URL="",
     )
-    asyncio.run(run(name, bucket, partial(scenario, baseline_json=args.baseline_json, vector_json=args.vector_json)))
+    asyncio.run(
+        run(
+            name,
+            bucket,
+            partial(
+                scenario,
+                baseline_json=args.baseline_json,
+                vector_json=args.vector_json,
+                v3_json=args.v3_json,
+            ),
+        )
+    )

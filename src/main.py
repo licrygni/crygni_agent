@@ -18,6 +18,7 @@ from src.modules.captcha.api import router as captcha_router
 from src.modules.chat.api import router as chat_router
 from src.modules.conversation.api import router as conversation_router
 from src.modules.document.api import router as document_router
+from src.modules.evaluation.api import router as evaluation_router
 from src.modules.file.api import router as file_router
 from src.modules.knowledge.api import router as knowledge_router
 from src.modules.model_provider.api import router as model_provider_router
@@ -28,6 +29,7 @@ from src.modules.role.api import legacy as old_role_router
 from src.modules.role.api import router as role_router
 from src.modules.user.api import router as user_router
 from src.workers.document_tasks import recover_tasks
+from src.workers.evaluation_tasks import recover_evaluations
 from src.workers.vector_tasks import recover_vectors
 
 # ========================================
@@ -64,7 +66,10 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"minio 桶创建失败：{e}")
 
-        workers = [asyncio.create_task(run()) for run in (recover_tasks, recover_vectors)]
+        workers = [
+            asyncio.create_task(run())
+            for run in (recover_tasks, recover_vectors, recover_evaluations)
+        ]
         yield
 
     finally:
@@ -101,7 +106,7 @@ def create_app() -> FastAPI:
     # 创建应用
     app = FastAPI(
         title=settings.APP_NAME,
-        version="2.0.0",
+        version="3.0.0",
         debug=False,
         lifespan=lifespan,
     )
@@ -136,6 +141,7 @@ def create_app() -> FastAPI:
     app.include_router(file_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
     app.include_router(document_router, prefix="/api/v1")
+    app.include_router(evaluation_router, prefix="/api/v1")
     app.include_router(retrieval_router, prefix="/api/v1")
     app.include_router(model_provider_router, prefix="/api/v1")
     app.include_router(agent_router, prefix="/api/v1")

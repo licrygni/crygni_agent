@@ -4,6 +4,7 @@ const grants: Record<string, string[]> = {
   "/dashboard": [],
   "/marketplace": ["agent:use"],
   "/chat": ["agent:use", "kb:read"],
+  "/evaluation": ["evaluation:manage","kb:read","kb:manage"],
   "/knowledge": ["kb:read"],
   "/studio": ["agent:studio", "kb:read", "model:read"],
   "/models": ["model:read"],

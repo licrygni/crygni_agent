@@ -17,6 +17,7 @@ from src.modules.model_provider.schema import ModelRead, ProviderRead
 
 
 ENV_EMBEDDING_ID = 2147483647
+LOCAL_RERANK_ID = 2147483646
 
 
 def endpoint(url: str, managed=True) -> str:
@@ -155,6 +156,16 @@ async def catalog(db):
                 enabled=enabled,
             )
         )
+    if settings.LOCAL_RERANK:
+        result.append(
+            ModelRead(
+                id=LOCAL_RERANK_ID,
+                provider_id=LOCAL_RERANK_ID,
+                name="BGE 重排 · 本机",
+                remote_name="bge-reranker-base",
+                kind="rerank",
+            )
+        )
     for row, provider in await ProviderRepository(db).models():
         model = ModelRead.model_validate(row)
         model.enabled = provider.enabled
@@ -182,7 +193,12 @@ async def get_model(db, model_id, *, kinds=("llm", "extractive")):
     raise BizException(409, "模型类型不符、尚未配置或当前不可用")
 
 
-async def connection(model_id, *, embedding=False):
+async def connection(model_id, *, embedding=False, rerank=False):
+    if rerank:
+        if model_id == LOCAL_RERANK_ID and settings.LOCAL_RERANK:
+            return "http://127.0.0.1:18766/v1", "bge-reranker-base", SecretStr("")
+        if model_id <= 2 or embedding:
+            raise BizException(409, "需要重排模型")
     if embedding and model_id == ENV_EMBEDDING_ID:
         return (
             endpoint(settings.EMBEDDING_BASE_URL, managed=False),
@@ -198,7 +214,9 @@ async def connection(model_id, *, embedding=False):
             settings.LLM_API_KEY,
         )
     async with SessionLocal() as db:
-        model = await get_model(db, model_id, kinds=("embedding",) if embedding else ("llm",))
+        model = await get_model(
+            db, model_id, kinds=("embedding",) if embedding else ("rerank",) if rerank else ("llm",)
+        )
         provider = await db.get(Provider, model.provider_id)
         record = await ProviderRepository(db).credential(model.provider_id)
         if not provider or not record:

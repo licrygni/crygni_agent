@@ -21,6 +21,7 @@ class KbCreate(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
     access: AccessPolicy
+    evaluation_only: bool = False
     embedding_model_id: PositiveInt | None = None
 
 
@@ -36,6 +37,7 @@ class KbRead(BaseModel, from_attributes=True):
     name: str
     description: str
     embedding_model_id: int | None = None
+    evaluation_only: bool = False
     active_model_id: int | None = None
     active_index: str | None = None
     index_kind: str | None = None

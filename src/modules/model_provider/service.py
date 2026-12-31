@@ -61,11 +61,15 @@ async def ping(model_id):
 
     start = perf_counter()
     async with SessionLocal() as db:
-        model = await get_model(db, model_id, kinds=("llm", "extractive", "embedding"))
+        model = await get_model(db, model_id, kinds=("llm", "extractive", "embedding", "rerank"))
         if model.kind == "embedding":
             _, space = await model_space(db, model_id)
     if model.kind == "embedding":
         await embed_query(model_id, "向量连接测试", space=space)
+    if model.kind == "rerank":
+        from src.modules.model_provider.rerank import score_pairs
+
+        await score_pairs(model_id, "连接测试", ["重排测试样本"])
     if model.kind == "llm":
         async for _ in generate(
             [{"role": "user", "content": "请只回答 OK"}], stream=False, model_id=model_id

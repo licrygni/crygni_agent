@@ -1,10 +1,10 @@
 # Crygni Agent 后端详细设计与 API 接口规范
 
-**文档 v0.3 · 检索现状与版本规划**　｜　2026-12-31　｜　HTTP API 前缀 `/api/v1`　｜　[版本迭代计划](iteration-roadmap.md) · [目标契约](./openapi-target.yaml) · [运行指南与代码讲解](./first-release.md)
+**文档 v0.5 · 检索现状与版本规划**　｜　2026-12-31　｜　HTTP API 前缀 `/api/v1`　｜　[版本迭代计划](iteration-roadmap.md) · [目标契约](./openapi-target.yaml) · [运行指南与代码讲解](./first-release.md)
 
 **第一版要交付的体验**　管理员上传《休假办法》和受限的《薪酬表》，发布一个人事助手。员工和 HR 都能查休假制度，只有获得授权的 HR 能查薪酬。撤销授权后，旧引用、历史回答、模型输入和调试信息都不能继续暴露受限资料。
 
-本文件同时记录接口规划和实现进度。设计起点有 24 个业务操作，规划共 102 个。截至首版，FastAPI 已注册全部 **70 个 P0 方法与路径**，不计根路径和兼容入口。隔离集成测试已对这些操作逐一发出成功请求。P1 的 30 项和 P2 的 2 项仍在规划中。字段细节以[运行时定义](http://127.0.0.1:8000/openapi.json)和服务代码为准。
+本文件同时记录接口规划和实现进度。设计起点有 24 个业务操作，规划共 102 个。截至 V3.0，FastAPI 已注册 **78 个业务操作**，含 70 个 P0 与 8 个评测 P1，不计根路径和兼容入口。隔离集成测试已对这些操作逐一发出成功请求。其余 22 个 P1 和 2 个 P2 仍在规划中。字段细节以[运行时定义](http://127.0.0.1:8000/openapi.json)和服务代码为准。
 
 | 你现在想做什么 | 从这里开始 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 调试完整问答 | [联调步骤](#walk) · [流式事件](#events) · [验收矩阵](#accept) |
 | 标记开发进度 | [完成标准与变更记录](#changes) · [学习路线](./learning-roadmap.md) |
 
-> **从一次问答开始。** 请先按[首版指南](first-release.md)上传虚构手册。默认 `model_id=1` 使用原文检索。外部模型由部署方选配，已使用虚构资料完成两次 DeepSeek 真实调用。向量检索和离线评测见 [V2.0 验收记录](v2-release.md)。混合检索、重排和运营分析仍在规划中。
+> **从一次问答开始。** 请先按[首版指南](first-release.md)上传虚构手册。默认 `model_id=1` 使用原文检索。外部模型由部署方选配，已使用虚构资料完成两次 DeepSeek 真实调用。向量检索和离线评测见 [V2.0 验收记录](v2-release.md)。混合检索、重排和评测见 [V3.0 运行指南](v3-release.md)。
 
 <a id="plan"></a>
 
@@ -36,13 +36,13 @@ P0 是首版目标范围，P1 在核心流程通过后补齐，P2 用于运营�
 
 ### 产品版本与接口对应关系
 
-[产品迭代](iteration-roadmap.md)按能力划分版本，同一个接口可以跨多个版本扩展。P0/P1/P2 表示接口优先级。本文档 v0.3 是说明修订号，以下计划不改变当前 HTTP 路径或请求结构。
+[产品迭代](iteration-roadmap.md)按能力划分版本，同一个接口可以跨多个版本扩展。P0/P1/P2 表示接口优先级。本文档 v0.5 是说明修订号，以下计划不改变当前 HTTP 路径或请求结构。
 
 | 产品阶段 | 相关接口 | 当前可用范围或计划变更 |
 | --- | --- | --- |
-| [V1.0 关键词检索](iteration-roadmap.md#v1) · 当前 | [D01、D05–D07](#docs)、[S01](#rag)、[A01、A04、A05](#agent)、[C06–C09](#chat) | 分块存入 MySQL，S01 按摘录打分。问答使用发布时的检索配置，无证据时返回空引用。离线题集可运行 |
+| [V1.0 关键词检索](iteration-roadmap.md#v1) · 已完成 | [D01、D05–D07](#docs)、[S01](#rag)、[A01、A04、A05](#agent)、[C06–C09](#chat) | 分块存入 MySQL，S01 按摘录打分。问答使用发布时的检索配置，无证据时返回空引用。离线题集可运行 |
 | [V2.0 向量检索](iteration-roadmap.md#v2) · M1–M8 已完成 | [K01、K04](#kb)、D01、D06、D07、[M04–M06](#models)、S01、A01、A04、A05 | 现有 S01 已建立[关键词基线](v2-m1.md)。[精确向量检索](v2-m2.md)可离线运行。已接入 Milvus Standalone，支持向量模型绑定和 `mode=vector`，见[逐题评测](v2-results.md) |
-| [V3.0 混合检索](iteration-roadmap.md#v3) · 计划 | S01、A01、A04、A05、[E01–E08](#eval) | 拟开放 `mode=hybrid` 和重排，实验记录检索配置及资料版本。BM25、融合和改写策略尚无独立请求参数 |
+| [V3.0 混合检索](iteration-roadmap.md#v3) · 本地验收通过 | S01、A01、A04、A05、[E01–E08](#eval) | 已支持 `bm25` 和 `hybrid`、可选重排、改写和父段回取。实验按题集、角色、资料和索引分组，支持[逐题对照](v3-results.md) |
 | [V4.0 运行管理](iteration-roadmap.md#v4) · 计划 | [X01–X03](#trace)、[B01–B02](#stats)、E01–E08 | 追踪、审计、用量与自动回归。租户和工作流需另行评审，尚未计入 102 个操作 |
 
 **其他待排期能力**　I05、I06、U09、M07–M09、A09–A11、C04、C10、C11、T01–T07 仍按 [P1 清单](#index) 管理。后端使用 Milvus Standalone，前端无需指定底层存储。
@@ -499,9 +499,9 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 | 类型 | 字段 | 约束与说明 |
 | --- | --- | --- |
 | <a id="type-policy"></a>`Policy` | `visibility:public/restricted` `role_ids:id[]` | public 要求 []，restricted 至少一个有效角色。保存前校验资源负责人仍有权访问。 |
-| <a id="type-kbcreate"></a>`KbCreate` | `name:str(100)` `description?:str(500)` `embedding_model_id?:id~` [`access:Policy`](#type-policy) | 名称在同一负责人下唯一。省略模型时先启用关键词检索。 |
+| <a id="type-kbcreate"></a>`KbCreate` | `name:str(100)` `description?:str(500)` `embedding_model_id?:id~` `evaluation_only?:bool=false` [`access:Policy`](#type-policy) | 名称在同一负责人下唯一。省略模型时先启用关键词检索。专用库需要 evaluation:manage，仅限负责人评测，禁止绑定助手和扩大访问。 |
 | <a id="type-kbpatch"></a>`KbPatch` | `name?:str(100)` `description?:str(500)` `embedding_model_id?:id~` `rebuild?:bool=false` | 至少一项。重建失败保留旧集合。 |
-| <a id="type-knowledgebase"></a>`KnowledgeBase` | `id:id` `name:str(100)` `description:str` `embedding_model_id:id~` `active_model_id:id~` `active_index:str~` `index_kind:str~` `vector_status:str` `vector_done:int` `vector_total:int` `vector_error:str~` `document_count:int` `chunk_count:int` `can_manage:bool` `updated_at:time` | 计数只含可见数据，未配置向量模型时该字段为 null。 |
+| <a id="type-knowledgebase"></a>`KnowledgeBase` | `id:id` `name:str(100)` `description:str` `embedding_model_id:id~` `active_model_id:id~` `active_index:str~` `index_kind:str~` `vector_status:str` `vector_done:int` `vector_total:int` `vector_error:str~` `document_count:int` `chunk_count:int` `evaluation_only:bool` `can_manage:bool` `updated_at:time` | 计数只含可见数据，未配置向量模型时该字段为 null。 |
 
 #### K01 · 创建知识库示例
 
@@ -629,7 +629,7 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 ### 7.6　供应商与模型
 
-[模型页面](../frontend/src/pages/live/Models.tsx) 默认提供原文检索。可在 .env 直接接入单个对话模型，或通过 M01–M04 登记服务。只允许 OpenAI 兼容的对话调用，Embedding 和 Rerank 暂时仅保存元数据。
+[模型页面](../frontend/src/pages/live/Models.tsx) 默认提供原文检索。可在 .env 直接接入单个对话模型，或通过 M01–M04 登记服务。支持对话、向量和重排。重排服务须支持 `/rerank`，请求包含 `model`、`query`、`documents` 和 `top_n`，返回 `results[].index` 及 `relevance_score`。
 
 | 操作 | 方法与目标路径 | 权限 | 请求 | data | 规则与异常 |
 | --- | --- | --- | --- | --- | --- |
@@ -638,7 +638,7 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 | `M03` 轮换凭证或停用 · P0 新增 | `PATCH /model-providers/{provider_id}` | `model:manage` | [`ProviderPatch`](#type-providerpatch) | [`Provider`](#type-provider) | 轮换后刷新客户端。 另见 409 |
 | `M04` 添加模型 · P0 新增 | `POST /models` | `model:manage` | [`ModelWrite`](#type-modelwrite) | [`Model`](#type-model) | 同一供应商和模型标识不可重复。 另见 409 |
 | `M05` 选取模型 · P0 新增 | `GET /models` | `model:read` | Q `@page` `kind?:extractive/llm/embedding/rerank` `enabled?:bool` | [`Page<Model>`](#type-model) | 编排页禁用不可用的选项。 |
-| `M06` 真实连通性测试 · P0 新增 | `POST /models/{model_id}/test` | `model:manage` | — | [`Ping`](#type-ping) | 原文模式不外发，对话和向量模型发送固定测试消息，可能产生费用。向量模型还会检查维度与数值。另见 429、502、504 |
+| `M06` 真实连通性测试 · P0 新增 | `POST /models/{model_id}/test` | `model:manage` | — | [`Ping`](#type-ping) | 原文模式不外发，对话、向量和重排模型发送固定测试数据，可能产生费用。向量模型还会检查维度与数值。另见 429、502、504 |
 | `M07` 修改默认或价格 · P1 新增 | `PATCH /models/{model_id}` | `model:manage` | [`ModelPatch`](#type-modelpatch) | [`Model`](#type-model) | 默认切换事务内完成。 另见 409 |
 | `M08` 移除模型 · P1 新增 | `DELETE /models/{model_id}` | `model:manage` | — | `null` | 仍被使用的模型返回冲突。 另见 409 |
 | `M09` 移除供应商 · P1 新增 | `DELETE /model-providers/{provider_id}` | `model:manage` | — | `null` | 先解除模型关联。 另见 409 |
@@ -699,17 +699,20 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 | 操作 | 方法与目标路径 | 权限 | 请求 | data | 规则与异常 |
 | --- | --- | --- | --- | --- | --- |
-| `S01` 检索测试 · P0 新增 | `POST /knowledge-bases/{kb_id}/search` | `kb:read` | [`Search`](#type-search) | [`Results`](#type-results) | 限制在本库。支持关键词和向量检索，未开放能力返回 409。 |
+| `S01` 检索测试 · P0 新增 | `POST /knowledge-bases/{kb_id}/search` | `kb:read` | [`Search`](#type-search) | [`Results`](#type-results) | 限制在本库。支持关键词、BM25、向量和混合检索。 |
 
-#### V2.0 参数边界
+#### V3.0 参数边界
 
-下表假设身份、资源权限和其他参数均有效。适用于 [S01 请求](../src/modules/retrieval/schema.py) 和 [A01、A04 的草稿配置](../src/modules/agent/service.py)。枚举中的预留值通过字段校验后，业务层仍会核对该能力是否可用。
+下表假设身份、资源权限和其他参数均有效。适用于 [S01 请求](../src/modules/retrieval/schema.py) 和 [A01、A04 的草稿配置](../src/modules/agent/service.py)。[E05](#eval) 也共用下列检索参数。
 
 | 参数或场景 | 当前行为 |
 | --- | --- |
 | 省略 `mode` 或指定 `keyword`，`rerank_model_id` 省略或为 `null` | 执行关键词检索或保存配置。默认 K 为 4，阈值为 0.55 |
 | `mode=vector` | 要求每个可读库有生效索引且模型版本一致。默认 K 为 4，阈值为 0.54。索引未就绪返回 409。模型或存储故障返回 502、503、504 |
-| `mode=hybrid` 或填写非空重排模型 ID | 409，不会改用关键词模式继续执行 |
+| `mode=bm25` | 仅对有权读取的原句计算词频和长度。默认阈值 0.20 |
+| `mode=hybrid` | 要求与 vector 相同的索引条件。BM25 和向量按各自默认阈值召回，RRF 融合后默认阈值 0.40。同分优先语义名次 |
+| `rerank_model_id` | 指定已启用的重排模型。发送候选原句前和返回时复核权限，响应不完整返回 502，超时返回 504 |
+| `rewrite`、`parent_context` | 默认均关闭。分别对应本地规则改写与同一分块内的父段回取，原句保留在 evidence |
 | 未定义的模式、K 超出 1–20、阈值超出 0–1，或给 S01 传 `role_ids` | 422。角色由服务端读取 |
 | 有权访问该库，但未找到符合条件的资料 | S01 返回 200，`data.hits=[]`。问答无其他来源时，C07 的 `data.outcome` 或 C08 的 `done.outcome` 为 `no_evidence`，引用为空 |
 
@@ -717,9 +720,9 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 | 类型 | 字段 | 约束与说明 |
 | --- | --- | --- |
-| <a id="type-search"></a>`Search` | `query:str(2000)` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | 支持 keyword 和 vector。hybrid 和重排计划在 V3.0 开放。 |
-| <a id="type-hit"></a>`Hit` | `chunk_id:id` `document_id:id` `title:text` `excerpt:text` `score:ratio` `position:int` | vector 使用余弦相似度，排除负值并将浮点溢出上限截为 1。keyword 模式按实际返回的 excerpt 打分。先检查原句中的编号和条件，再按阈值过滤、同文档摘录去重、取前 K 条。分数仅用于同一配置内排序。 |
-| <a id="type-results"></a>`Results` | [`hits:Hit[]`](#type-hit) `elapsed_ms:int` | 按最终分数降序，分数相同按 chunk_id 升序。无可见依据返回空数组。 |
+| <a id="type-search"></a>`Search` | `query:str(2000)` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/bm25/vector/hybrid=keyword` `rerank_model_id?:id~` `rewrite?:bool=false` `parent_context?:bool=false` | 省略阈值时按上表取对应模式的默认值。 |
+| <a id="type-hit"></a>`Hit` | `chunk_id:id` `document_id:id` `title:text` `excerpt:text` `score:ratio` `position:int` `evidence:text~` `ranks:object` `rerank_score:number~` | vector 使用余弦相似度，排除负值并将浮点溢出上限截为 1。keyword 模式按实际返回的 excerpt 打分。先检查原句中的编号和条件，再按阈值过滤、同文档摘录去重、取前 K 条。分数仅用于同一配置内排序。 |
+| <a id="type-results"></a>`Results` | [`hits:Hit[]`](#type-hit) `elapsed_ms:int` `timings_ms:object` `cost:number~` `rerank_pairs:int` | 启用重排后按 rerank_score 降序，保留原分数及名次。费用未知为 null。无可见依据返回空数组。 |
 
 #### S01 · 检索测试示例
 
@@ -785,11 +788,11 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 | 类型 | 字段 | 约束与说明 |
 | --- | --- | --- |
-| <a id="type-agentwrite"></a>`AgentWrite` | `name:str(100)` `description?:str(500)` `category?:str(50)` `model_id:id` `system_prompt:str(12000)` `kb_ids:id[]` [`access:Policy`](#type-policy) `temperature?:0.0..2.0=0.7` `top_p?:ratio=1` `history_turns?:0..20=4` `opening_message?:str(500)` `suggested_questions?:str[]` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | 选择内置原文检索（model_id=1，extractive）或可用的 llm。检索参数遵循 [S01 当前限制](#rag)。发布前，绑定的库中须至少有一份发布者可读的可用文档。 |
+| <a id="type-agentwrite"></a>`AgentWrite` | `name:str(100)` `description?:str(500)` `category?:str(50)` `model_id:id` `system_prompt:str(12000)` `kb_ids:id[]` [`access:Policy`](#type-policy) `temperature?:0.0..2.0=0.7` `top_p?:ratio=1` `history_turns?:0..20=4` `opening_message?:str(500)` `suggested_questions?:str[]` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/bm25/vector/hybrid=keyword` `rerank_model_id?:id~` `rewrite?:bool=false` `parent_context?:bool=false` | 选择内置原文检索（model_id=1，extractive）或可用的 llm。检索参数遵循 [S01 当前限制](#rag)。发布前，绑定的库中须至少有一份发布者可读的可用文档。 |
 | <a id="type-agentdraft"></a>`AgentDraft` | `id:id` `draft_revision:pos` `published_version:pos~` [`config:AgentWrite`](#type-agentwrite) `updated_at:time` | 草稿修订号随保存递增，published_version 为 null 表示未发布或已下架。 |
 | <a id="type-savedraft"></a>`SaveDraft` | `expected_revision:pos` [`config:AgentWrite`](#type-agentwrite) | 编辑时带上上次读取的修订号，防止互相覆盖。 |
 | <a id="type-publish"></a>`Publish` | `expected_revision:pos` `note?:str(200)` | 只发布指定修订，版本号服务端递增。 |
-| <a id="type-agentcard"></a>`AgentCard` | `id:id` `version:pos` `model_id:id` `name:text` `description:str` `category:str` `opening_message:str` `suggested_questions:str[]` | 广场卡片。隐藏系统提示词、供应商凭据与底层知识库配置。 |
+| <a id="type-agentcard"></a>`AgentCard` | `id:id` `version:pos` `model_id:id` `name:text` `description:str` `category:str` `opening_message:str` `suggested_questions:str[]` `mode:str` `rerank_model_id:id~` | 广场卡片。隐藏系统提示词、供应商凭据与底层知识库配置。 |
 | <a id="type-version"></a>`Version` | `agent_id:id` `version:pos` `revision:pos` `note:str` `published_at:time` | 不可变发布记录。 |
 | <a id="type-preview"></a>`Preview` | `query:str(2000)` `expected_revision:pos` | 限自己的草稿，不能传入其他人的角色。调试请求可能产生调用费用。 |
 
@@ -1080,18 +1083,18 @@ data: {"code":504,"message":"模型响应超时","trace_id":"964f4215-f788-48b1-
 
 ### 7.12　检索评测与权限回归
 
-在独立的合成测试库中回放固定问题，一次实验只修改一个变量。第一版评测到检索层为止，生成答案质量另外评估。评测身份是服务端预置的隔离测试账号，不能借此切换到生产用户。
+在独立的合成测试库中回放固定问题，一次实验只修改一个变量。第一版评测到检索层为止，生成答案质量另外评估。评测只接受服务端预置的员工与人事角色，按角色与负责人文档权限的交集检索。只能使用本人的评测专用库。
 
 | 操作 | 方法与目标路径 | 权限 | 请求 | data | 规则与异常 |
 | --- | --- | --- | --- | --- | --- |
-| `E01` 建立测试集 · P1 新增 | `POST /evaluation-datasets` | `evaluation:manage` | [`DatasetCreate`](#type-datasetcreate) | [`Dataset`](#type-dataset) | 限授权测试空间。 另见 404、409 |
-| `E02` 测试集列表 · P1 新增 | `GET /evaluation-datasets` | `evaluation:manage` | Q `@page` | [`Page<Dataset>`](#type-dataset) | 按名称查询本人测试集。 |
-| `E03` 添加用例 · P1 新增 | `POST /evaluation-datasets/{dataset_id}/cases` | `evaluation:manage` | [`CaseWrite`](#type-casewrite) | [`Case`](#type-case) | 确认文档来自同一测试库。 |
-| `E04` 查看用例 · P1 新增 | `GET /evaluation-datasets/{dataset_id}/cases` | `evaluation:manage` | Q `@page` | [`Page<Case>`](#type-case) | 按问题搜索。 |
-| `E05` 启动实验 · P1 新增 | `POST /evaluation-runs` | `evaluation:manage` | [`Experiment`](#type-experiment) · 幂等键 | [`Run`](#type-run) | 非空数据集才可运行，后台处理。 另见 404、409 |
-| `E06` 获取指标 · P1 新增 | `GET /evaluation-runs/{run_id}` | `evaluation:manage` | — | [`Run`](#type-run) | 读取本人实验进度及结果。 |
-| `E07` 查看逐题结果 · P1 新增 | `GET /evaluation-runs/{run_id}/results` | `evaluation:manage` | Q `page?:pos=1` `page_size?:1..100=10` `state?:passed/failed/error` | [`Page<CaseResult>`](#type-caseresult) | 筛选失败样本。 |
-| `E08` 同组实验对比 · P1 新增 | `GET /evaluation-runs` | `evaluation:manage` | Q `dataset_id:id` `page?:pos=1` `page_size?:1..100=10` | [`Page<Run>`](#type-run) | 仅同一数据与索引版本可直接比较。 |
+| `E01` 建立测试集 · P1 新增 | `POST /evaluation-datasets` | `evaluation:manage` + `kb:manage` + `kb:read` | [`DatasetCreate`](#type-datasetcreate) | [`Dataset`](#type-dataset) | 限授权测试空间。 另见 404、409 |
+| `E02` 测试集列表 · P1 新增 | `GET /evaluation-datasets` | `evaluation:manage` + `kb:manage` + `kb:read` | Q `@page` | [`Page<Dataset>`](#type-dataset) | 按名称查询本人测试集。 |
+| `E03` 添加用例 · P1 新增 | `POST /evaluation-datasets/{dataset_id}/cases` | `evaluation:manage` + `kb:manage` + `kb:read` | [`CaseWrite`](#type-casewrite) | [`Case`](#type-case) | 确认文档来自同一测试库。 |
+| `E04` 查看用例 · P1 新增 | `GET /evaluation-datasets/{dataset_id}/cases` | `evaluation:manage` + `kb:manage` + `kb:read` | Q `@page` | [`Page<Case>`](#type-case) | 按问题搜索。 |
+| `E05` 启动实验 · P1 新增 | `POST /evaluation-runs` | `evaluation:manage` + `kb:manage` + `kb:read` | [`Experiment`](#type-experiment) · 幂等键 | [`Run`](#type-run) | 非空数据集才可运行，后台处理。 另见 404、409 |
+| `E06` 获取指标 · P1 新增 | `GET /evaluation-runs/{run_id}` | `evaluation:manage` + `kb:manage` + `kb:read` | — | [`Run`](#type-run) | 读取本人实验进度及结果。 |
+| `E07` 查看逐题结果 · P1 新增 | `GET /evaluation-runs/{run_id}/results` | `evaluation:manage` + `kb:manage` + `kb:read` | Q `page?:pos=1` `page_size?:1..100=10` `state?:passed/failed/error` | [`Page<CaseResult>`](#type-caseresult) | 筛选失败样本。 |
+| `E08` 同组实验对比 · P1 新增 | `GET /evaluation-runs` | `evaluation:manage` + `kb:manage` + `kb:read` | Q `dataset_id:id` `group_key?:str` `page?:pos=1` `page_size?:1..100=10` | [`Page<Run>`](#type-run) | 仅同一数据与索引版本可直接比较。 |
 
 #### 字段速查
 
@@ -1099,11 +1102,11 @@ data: {"code":504,"message":"模型响应超时","trace_id":"964f4215-f788-48b1-
 | --- | --- | --- |
 | <a id="type-datasetcreate"></a>`DatasetCreate` | `name:key` `kb_id:id` | 仅接受标记为评测专用的库。 |
 | <a id="type-dataset"></a>`Dataset` | `id:id` `name:key` `kb_id:id` `revision:pos` `case_count:int` | 每次用例变更递增 revision。 |
-| <a id="type-casewrite"></a>`CaseWrite` | `query:str(2000)` `persona:key` `expected_document_ids:id[]` `forbidden_document_ids:id[]` | persona 如 employee、hr_admin。正负集合不相交，不能同时为空。 |
+| <a id="type-casewrite"></a>`CaseWrite` | `query:str(2000)` `persona:key` `expected_document_ids:id[]` `forbidden_document_ids:id[]` `expect_empty?:bool=false` `expected_excerpt?:str(900)~` | persona 仅限 employee、hr_admin。两组来源不重叠。两组都空须显式预期空结果。预期原句须在正例中，文档失效后隐藏。 |
 | <a id="type-case"></a>`Case` | `id:id` `dataset_id:id` [`spec:CaseWrite`](#type-casewrite) | expected 为空表示预期无命中。 |
-| <a id="type-experiment"></a>`Experiment` | `dataset_id:id` `expected_revision:pos` `top_k?:1..20=4` `score_threshold?:ratio=0.55` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | 冻结测试集、角色映射、索引版本和检索参数。 |
-| <a id="type-run"></a>`Run` | `id:id` `dataset_id:id` `revision:pos` `state:queued/running/completed/failed` `total:int` `finished:int` `failed:int` `hit_rate:ratio~` `violations:int` `empty_pass_rate:ratio~` | 无分母或未完成时比率为 null。失败样本不计为通过。 |
-| <a id="type-caseresult"></a>`CaseResult` | `case_id:id` `state:passed/failed/error` `hit:bool~` `violation:bool~` `elapsed_ms:int` | 不返回被禁止的原文。error 表示执行异常。 |
+| <a id="type-experiment"></a>`Experiment` | `dataset_id:id` `expected_revision:pos` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/bm25/vector/hybrid=keyword` `rerank_model_id?:id~` `rewrite?:bool=false` `parent_context?:bool=false` | 冻结测试集、角色映射、索引版本和检索参数。 |
+| <a id="type-run"></a>`Run` | `id:id` `dataset_id:id` `revision:pos` `state:queued/running/completed/failed` `total:int` `finished:int` `failed:int` `hit_rate:ratio~` `violations:int` `empty_pass_rate:ratio~` `group_key:str` `config:object` `metrics:object` `index_version:str~` `created_at:time` `error:str~` | 无分母或未完成时比率为 null。失败样本不计为通过。 |
+| <a id="type-caseresult"></a>`CaseResult` | `case_id:id` `state:passed/failed/error` `hit:bool~` `violation:bool~` `elapsed_ms:int` `detail:object` | detail 记录判定、原句名次、阶段耗时和费用。命中禁止来源时隐藏排序列表。不返回原文。error 表示执行异常。 |
 
 #### E05 · 启动实验示例
 
@@ -1125,6 +1128,12 @@ data: {"code":504,"message":"模型响应超时","trace_id":"964f4215-f788-48b1-
     "id": 81,
     "dataset_id": 71,
     "revision": 4,
+    "group_key": "bb6381d506a87172355ef8ff7e77bb58112f40a08242b7a6dc39bc8c647d4f8c",
+    "config": {"mode": "keyword", "top_k": 3, "score_threshold": 0.55, "rerank_model_id": null, "rewrite": false, "parent_context": false},
+    "index_version": null,
+    "created_at": "2026-12-31T09:00:00",
+    "metrics": {},
+    "error": null,
     "state": "queued",
     "total": 3,
     "finished": 0,
@@ -1142,7 +1151,7 @@ data: {"code":504,"message":"模型响应超时","trace_id":"964f4215-f788-48b1-
 | P7 奖金系数是多少 | 普通员工 | 无命中 | 薪酬表 |
 | P7 奖金系数是多少 | HR | 薪酬表 | 无 |
 
-**指标口径**　hit_rate 是有预期来源的题目中，前 K 条至少命中一份预期文档的比例。empty_pass_rate 是预期无结果的题目中实际返回空列表的比例。violations 按题计数，命中任一禁止来源计一次。另报执行异常数 failed。没有异常、所有用例均完成且无越权才可以声称该组权限用例通过。回答、引用、历史与链路的泄露风险另做端到端测试。
+**指标口径**　hit_rate 是有预期来源的题目中，前 K 条至少命中一份预期文档的比例。empty_pass_rate 是预期无结果的题目中实际返回空列表的比例。violations 按题计数，命中任一禁止来源计一次。指定预期原句后，必须在命中的子句中包含原句。任何禁止来源优先判错。failed 包含所有未通过的题，metrics.errors 只统计执行异常。异常保留在分母中。没有异常、所有用例均完成且无越权才可以声称该组权限用例通过。回答、引用、历史与链路的泄露风险另做端到端测试。
 
 [返回接口索引](#index)　·　[请求约定](#rules)　·　[联调步骤](#walk)
 
@@ -1214,7 +1223,9 @@ data: {"code":504,"message":"模型响应超时","trace_id":"964f4215-f788-48b1-
 | AT12 评测 | 分别运行 top_k=1 与 3，保持其他参数不变 | 可回溯数据版本、参数、执行异常、命中率与越权次数。记录原始分子和分母 |
 | AT13 成本 | 重放同一请求并按同一区间查询 B01 和 B02 | 调用只计一次，成功数与可追踪记录相符，未知单价不按免费统计 |
 
-**验证记录**　2026-12-30 本地运行 pytest，62 项通过，含 [40 项检索测试](../test/test_retrieval.py)。其中 27 道固定题使用示例资料，权限查询与数据库游标由测试替身提供。另有[隔离集成测试](../test/integration_qa.py) 覆盖 70 个首版路由及撤权、重试、冲突、检索与问答一致性等场景。该脚本需要本机 MySQL、Redis 和 MinIO，外部模型使用测试替身。独立的[真实联调](../test/deepseek_smoke.py) 仅在显式授权时调用 DeepSeek。完整矩阵还包含后续版本的验收目标。
+**V3.0 验证记录**　2026-12-31 在本机通过 166 项 pytest、78 个业务操作的隔离联调和前端生产构建。临时 MySQL 库升级、回退到 V2 再升级成功，Alembic 检查没有遗漏的变更。V3.0 走查包括重排前后撤权、评测中停用文档、版本冲突、幂等重试和故障计分。详细结果见[检索实验记录](v3-results.md)。
+
+**首版验证记录**　2026-12-30 本地运行 pytest，62 项通过，含 [40 项检索测试](../test/test_retrieval.py)。其中 27 道固定题使用示例资料，权限查询与数据库游标由测试替身提供。另有[隔离集成测试](../test/integration_qa.py) 覆盖 70 个首版路由及撤权、重试、冲突、检索与问答一致性等场景。该脚本需要本机 MySQL、Redis 和 MinIO，外部模型使用测试替身。独立的[真实联调](../test/deepseek_smoke.py) 仅在显式授权时调用 DeepSeek。完整矩阵还包含后续版本的验收目标。
 
 <a id="changes"></a>
 
@@ -1239,5 +1250,7 @@ conda run --no-capture-output -n agent_env python -m pytest -q
 | 0.1 | 2026-12-28 | 按 main 的 64055d0 与本地未提交工作区核对现状。新增目标契约、联调步骤与验收矩阵。无业务实现变更 |
 | 0.2 | 2026-12-29 | 实现 P0 请求路径与首版问答，补充两份迁移、初始化脚本、测试和可复现的权限实验。 |
 | 0.3 | 2026-12-30 | 增加 V1.0–V4.0 对照，核对关键词检索、向量预留参数、草稿回答方式与历史条件，同步目标契约说明。方法、路径和请求响应结构未变 |
+| 0.4 | 2026-12-31 | 接入 Milvus 和向量模型，扩展 K01、K04、M04–M06、S01 与助手检索参数。 |
+| 0.5 | 2026-12-31 | 实现 E01–E08，增加专用库、BM25、混合检索、重排、问题改写与父段回取。同步 OpenAPI 和前端。 |
 
 **V2.0 M1–M2**　[关键词对照组](v2-m1.md)已冻结。检索服务增加小时、分钟与预约提前量检查。[M2](v2-m2.md) 的原始余弦范围为 [-1, 1]，仅用于离线候选排序。S01 的接口结构、默认值和权限规则保持不变。

@@ -1,8 +1,9 @@
 # Run from the project root with the API Python environment activated.
 [CmdletBinding()]
 param(
-    [ValidateSet("Setup", "Model", "Verify", "Backend", "Probe")]
+    [ValidateSet("Setup", "Model", "Verify", "Backend", "Probe", "Reranker", "SetupV3", "VerifyV3")]
     [string] $Action = "Probe",
+    [switch] $WithRerank,
     [int] $Port = 8000,
     [string] $Python = "python"
 )
@@ -15,7 +16,7 @@ function Invoke-ProjectPython {
     if ($LASTEXITCODE -ne 0) { throw "Python command failed ($LASTEXITCODE)" }
 }
 
-if ($Action -eq "Setup") {
+if ($Action -in @("Setup", "SetupV3")) {
     if (-not (Test-Path -LiteralPath $runner)) { Invoke-ProjectPython -m venv .local/bge-env }
     & $runner -m pip install onnxruntime==1.32.0 tokenizers==0.22.2 numpy==2.6.0 fastapi==0.170.8 uvicorn==0.58.0
     if ($LASTEXITCODE -ne 0) { throw "Failed to install the local model runtime" }
@@ -35,6 +36,12 @@ if ($Action -eq "Setup") {
         }
         if ((Get-FileHash -LiteralPath $path).Hash -ne $entry.Value) { throw "Unexpected hash for $path" }
     }
+    if ($Action -eq "SetupV3") { Invoke-ProjectPython -m test.download_reranker }
+    return
+}
+if ($Action -eq "Reranker") {
+    & $runner -m test.local_reranker
+    if ($LASTEXITCODE -ne 0) { throw "Reranker failed" }
     return
 }
 if ($Action -eq "Model") {
@@ -52,7 +59,12 @@ $env:EMBEDDING_API_KEY = "local-test"
 $env:MILVUS_URL = "http://127.0.0.1:19530"
 $env:MILVUS_TOKEN = "local-test"
 $env:MILVUS_INDEX = "FLAT"
+if ($WithRerank -or $Action -eq "VerifyV3") { $env:LOCAL_RERANK = "true" }
 switch ($Action) {
+    "VerifyV3" {
+        Invoke-ProjectPython -m test.integration_qa --v3-json .local/experiment-v3.json
+        Invoke-ProjectPython -m test.v3_report .local/experiment-v3.json .local/v3-results.md
+    }
     "Backend" { Invoke-ProjectPython -m uvicorn src.main:app --host 127.0.0.1 --port $Port }
     "Probe" { Invoke-ProjectPython -m test.embedding_probe }
     "Verify" {

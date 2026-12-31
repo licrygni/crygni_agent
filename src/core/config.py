@@ -87,6 +87,7 @@ class Settings(BaseSettings):
     MILVUS_URL: str = "http://127.0.0.1:19530"
     MILVUS_TOKEN: SecretStr = SecretStr("")
     MILVUS_INDEX: str = "FLAT"
+    LOCAL_RERANK: bool = False
 
     LOG_LEVEL: str = "INFO"
     LOG_TO_FILE: bool = False
