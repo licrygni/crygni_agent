@@ -138,25 +138,53 @@ async def verify_chat_boundaries(
     await request("POST", draftpath + "/unpublish", admin)
 
 
-async def verify_example_retrieval(request, upload, admin, staff, public, restricted):
-    folder = Path(__file__).resolve().parents[1] / "doc" / "examples"
-    base = await request(
-        "POST", "/knowledge-bases", admin, json={"name": "云杉制度", "access": public}
-    )
-    path = f"/knowledge-bases/{base['id']}"
-    for name, policy in (("员工手册", public), ("人事奖金说明", restricted)):
-        body = (folder / f"{name}.md").read_text(encoding="utf-8")
-        await upload(name, body, policy, target=path + "/documents")
+async def verify_example_retrieval(request, upload, admin, staff, public, restricted, route, ids, vector_json=None):
+    from src.modules.retrieval.schema import Results
+    from test.retrieval_baseline import BLOCKS, TEXTS, evaluate
+    from test.retrieval_cases import BONUS, HANDBOOK, LIBRARIES
 
-    config = dict(
-        name="云杉制度助手", model_id=1, kb_ids=[base["id"]], system_prompt="引用原文",
-        access=public, top_k=1,
-    )
+    kb_ids, doc_ids = {}, {}
+    for library, names in LIBRARIES.items():
+        base = await request(
+            "POST", "/knowledge-bases", admin, json={"name": library, "access": public}
+        )
+        for name in names:
+            kb_ids[name] = base["id"]
+            policy = restricted if name == BONUS else public
+            doc_ids[name] = await upload(
+                name, TEXTS[name], policy, target=f"/knowledge-bases/{base['id']}/documents"
+            )
+            chunks = await request("GET", f"/documents/{doc_ids[name]}/chunks", admin)
+            assert [c["content"] for c in chunks["items"]] == BLOCKS[name]
+
+    # 同一名测试用户始终沿用原令牌。授予及撤销 HR 后，下一次 S01 就应使用新权限。
+    current = "employee"
+
+    async def search(case, options):
+        nonlocal current
+        if current != case.role:
+            await request("PUT", route, admin, json={"role_ids": [ids[case.role]]})
+            current = case.role
+        data = await request(
+            "POST", f"/knowledge-bases/{kb_ids[case.source]}/search", staff,
+            json={"query": case.question, **options.model_dump()},
+        )
+        return Results.model_validate(data)
+
+    records = await evaluate(search, doc_ids)
+    await request("PUT", route, admin, json={"role_ids": [ids["employee"]]})
+
+    path = f"/knowledge-bases/{kb_ids[HANDBOOK]}"
+    config = {
+        "name": "云杉制度助手", "model_id": 1, "kb_ids": [kb_ids[HANDBOOK]],
+        "system_prompt": "引用原文", "access": public, "top_k": 1,
+    }
     agent = await request("POST", "/agents", admin, json=config)
     draft = f"/agents/{agent['id']}"
     await request("POST", draft + "/publish", admin, json={"expected_revision": 1}, key=str(uuid4()))
     for user, question, expected in (
         (staff, "年假有多少天", "带薪年假 8 天"),
+        (staff, "会议室能预约几个小时？", "单次预约时长上限为 2 小时"),
         (staff, "P7 的年终奖系数是多少", None),
         (admin, "P7 的年终奖系数是多少", "1.35"),
         (admin, "P8 的年终奖系数是多少", None),
@@ -178,12 +206,20 @@ async def verify_example_retrieval(request, upload, admin, staff, public, restri
             assert hits[0]["chunk_id"] == citations[0]["chunk_id"]
     await request("POST", draft + "/unpublish", admin)
     print("PASS  云杉示例 / 分块入库 / 员工与管理员 / 相邻职级 / 检索与问答一致")
+    if vector_json:
+        from test.vector_qa import exercise
+
+        current = "employee"
+        await exercise(request, upload, admin, staff, public, search, kb_ids, doc_ids, vector_json)
+        await request("PUT", route, admin, json={"role_ids": [ids["employee"]]})
+    return records
 
 
-async def scenario(client, credentials):
+async def scenario(client, credentials, *, baseline_json=None, vector_json=None):
     import re
 
     from src.main import app
+    from test.retrieval_baseline import check_regressions, report
 
     root = "/api/v1"
     remaining = {
@@ -525,7 +561,12 @@ async def scenario(client, credentials):
     await request("GET", path, staff, 404)
     await request("POST", draft + "/unpublish", admin)
     await request("GET", f"/marketplace/agents/{aid}", staff, 404)
-    await verify_example_retrieval(request, upload, admin, staff, public, restricted)
+    records = await verify_example_retrieval(
+        request, upload, admin, staff, public, restricted, route, ids, vector_json
+    )
+    print("S01 · MySQL · 真实角色授权与撤权")
+    report(records, backend="s01-mysql", output=baseline_json)
+    check_regressions(records)
     await request("PATCH", f"/users/{uid}", admin, json={"is_active": False})
     await request("GET", "/users/me", staff, 401)
     assert not remaining, sorted(remaining)
@@ -587,8 +628,15 @@ async def run(name, bucket, check=scenario):
 
 
 if __name__ == "__main__":
+    import argparse
+    from functools import partial
+
     from cryptography.fernet import Fernet
 
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline-json", type=Path, help="导出 S01 检索评测的汇总和逐题结果")
+    parser.add_argument("--vector-json", type=Path, help="使用本机 Embedding 和 Milvus 做对照与故障验证")
+    args = parser.parse_args()
     os.environ.update(
         MODEL_MASTER_KEY=Fernet.generate_key().decode(),
         LLM_ALLOWED_BASE_URLS="https://model.invalid/v1",
@@ -608,4 +656,4 @@ if __name__ == "__main__":
         LLM_MODEL="",
         LLM_BASE_URL="",
     )
-    asyncio.run(run(name, bucket))
+    asyncio.run(run(name, bucket, partial(scenario, baseline_json=args.baseline_json, vector_json=args.vector_json)))

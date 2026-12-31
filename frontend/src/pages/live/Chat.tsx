@@ -193,6 +193,7 @@ export function LiveChat() {
           {agent && (
             <>
               <Badge variant="blue">{agent.model_id === 1 ? "原文检索" : "模型问答"}</Badge>
+              {agent.mode === "vector" && <Badge variant="emerald">向量</Badge>}
               <Badge>v{agent.version}</Badge>
             </>
           )}
@@ -293,10 +294,11 @@ export function LiveChat() {
             </Button>
           </div>
           <p className="text-xs text-slate-400 mt-2">
+            {agent?.mode === "vector" && "问题将发送至向量模型。"}
             {!agent
               ? "请选择可用的助手。"
               : agent.model_id === 1
-                ? "仅摘录当前账号有权访问的资料，不会调用外部模型。"
+                ? "仅摘录当前账号有权访问的资料。"
                 : "提问会把问题、获准引用的原文和同版本的可用历史发给外部模型。"}
           </p>
         </form>

@@ -22,16 +22,24 @@ function ModelRow({ model, manage }: { model: Model; manage: boolean }) {
     <Card className="p-5 flex flex-wrap items-center justify-between gap-4">
       <div className="space-y-2">
         <Badge variant={model.enabled ? "emerald" : "default"}>
-          {!model.enabled ? "不可用" : model.kind === "extractive" ? "本机" : "外部模型"}
+          {!model.enabled
+            ? "不可用"
+            : model.kind === "extractive"
+              ? "原文"
+              : model.kind === "embedding"
+                ? "向量模型"
+                : "对话模型"}
         </Badge>
         <div className="font-semibold">{model.name}</div>
         <p className="text-sm text-slate-500">
           {model.kind === "llm"
             ? "选择后将发送问题、可读片段和设置范围内的历史消息。"
-            : "只返回授权资料中的相关原文，不调用大模型。"}
+            : model.kind === "embedding"
+              ? `${model.dimension} 维 · 索引时接收文档片段，检索时接收问题。`
+              : "只展示授权原文，向量检索仍会调用向量模型。"}
         </p>
       </div>
-      {manage && model.kind === "llm" && model.enabled && (
+      {manage && model.kind !== "extractive" && model.enabled && (
         <Button
           variant="secondary"
           loading={test.isPending}
@@ -47,6 +55,7 @@ function ModelRow({ model, manage }: { model: Model; manage: boolean }) {
 }
 
 function ProviderSettings() {
+  const [kind, setKind] = useState("llm");
   const providers = useRows<Provider>("/model-providers");
   const [selected, setSelected] = useState(0);
   const current = providers.data?.find((p) => p.id === selected);
@@ -67,12 +76,12 @@ function ProviderSettings() {
         });
         await providers.refetch();
         setSelected(row.id);
-        toast.success("供应商已登记", "可以继续添加对话模型");
+        toast.success("供应商已登记", "可以继续添加对话或向量模型");
       } else if ("api_key" in values) {
         await api("/model-providers/" + selected, "PATCH", values);
         toast.success("凭证已更新");
       } else {
-        await api("/models", "POST", { ...values, kind: "llm", provider_id: current.id });
+        await api("/models", "POST", { ...values, kind, provider_id: current.id });
         toast.success("模型已添加");
       }
       form.reset();
@@ -139,10 +148,30 @@ function ProviderSettings() {
           </form>
           {current.enabled && (
             <form className="grid gap-3 md:grid-cols-[1fr_1fr_auto]" onSubmit={save}>
+              <select
+                aria-label="模型类型"
+                className={selectClass}
+                value={kind}
+                onChange={(e) => setKind(e.target.value)}
+              >
+                <option value="llm">对话模型</option>
+                <option value="embedding">向量模型</option>
+              </select>
+              {kind === "embedding" && (
+                <Input
+                  name="dimension"
+                  aria-label="向量维度"
+                  type="number"
+                  min={2}
+                  max={32768}
+                  placeholder="向量维度，如 1024"
+                  required
+                />
+              )}
               <Input required name="name" aria-label="显示名称" placeholder="模型显示名称" />
               <Input required name="remote_name" aria-label="模型标识" placeholder="供应商提供的模型标识" />
               <Button type="submit" loading={saving}>
-                添加对话模型
+                添加模型
               </Button>
             </form>
           )}
@@ -178,10 +207,10 @@ export function LiveModels() {
   const models = useRows<Model>("/models");
   const manage = useAuthStore((s) => !!s.user?.permissions?.includes("model:manage"));
   return (
-    <Page title="回答方式" subtitle="在编排台为每个助手单独选择。">
+    <Page title="模型管理" subtitle="知识库使用向量模型，助手可单独选择回答方式。">
       <Notice error={models.error} />
       {models.data
-        ?.filter((m) => ["llm", "extractive"].includes(m.kind))
+        ?.filter((m) => ["llm", "extractive", "embedding"].includes(m.kind))
         .map((m) => (
           <ModelRow key={m.id} model={m} manage={manage} />
         ))}

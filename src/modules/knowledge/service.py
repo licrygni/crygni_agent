@@ -8,6 +8,7 @@ from src.modules.knowledge.access import can_read_policy
 from src.modules.knowledge.model import KnowledgeBase
 from src.modules.knowledge.repository import KnowledgeRepository
 from src.modules.knowledge.schema import AccessPolicy, KbRead
+from src.modules.model_provider.embedding import model_space
 from src.modules.role.model import Role
 from src.modules.user.model import User
 
@@ -63,6 +64,9 @@ class KnowledgeService:
         for kb in bases:
             item = KbRead.model_validate(kb)
             item.can_manage = self.owns(kb)
+            if not item.can_manage:
+                item.vector_error = None
+                item.vector_done = item.vector_total = 0
             item.document_count = len(by_kb[kb.id])
             item.chunk_count = sum(d.chunk_count for d in by_kb[kb.id])
             result.append(item)
@@ -70,15 +74,36 @@ class KnowledgeService:
 
     async def create(self, data):
         await self.validate_policy(data.access)
-        kb = await self.repo.create(
-            KnowledgeBase(owner_id=self.user.id, **data.model_dump(exclude={"embedding_model_id"}))
-        )
+        kb = KnowledgeBase(owner_id=self.user.id, **data.model_dump())
+        if kb.embedding_model_id:
+            _, kb.embedding_space = await model_space(self.db, kb.embedding_model_id)
+            kb.vector_status = "idle"
+        kb = await self.repo.create(kb)
         return (await self.summaries([kb]))[0]
 
     async def update(self, kb_id, data):
         kb = await self.get(kb_id, manage=True)
-        fields = data.model_dump(exclude_none=True)
-        if not fields:
+        from src.workers.vector_tasks import authorized, queue_build
+
+        fields = data.model_dump(exclude_none=True, exclude={"rebuild", "embedding_model_id"})
+        binding = "embedding_model_id" in data.model_fields_set
+        if binding or data.rebuild:
+            kb = await self.db.get(
+                KnowledgeBase, kb_id, with_for_update=True, populate_existing=True
+            )
+            target = data.embedding_model_id if binding else kb.embedding_model_id
+            if not target and data.rebuild:
+                raise BizException(409, "请先选择向量模型")
+            space = None
+            if target:
+                _, space = await model_space(self.db, target)
+                if kb.embedding_space and space != kb.embedding_space and not data.rebuild:
+                    raise BizException(409, "更换向量模型需要确认重建")
+                await authorized(self.db, kb)
+            if data.rebuild or kb.embedding_model_id != target:
+                kb.embedding_model_id, kb.embedding_space = target, space
+                queue_build(self.db, kb)
+        elif not fields:
             raise BizException(422, "没有可更新字段")
         for key, val in fields.items():
             setattr(kb, key, val)
@@ -101,4 +126,9 @@ class KnowledgeService:
         )
         if any(kb.id in c["kb_ids"] for c in configs):
             raise BizException(409, "请先解除 Agent 绑定")
+        from src.workers.vector_tasks import retire
+
+        kb = await self.db.get(KnowledgeBase, kb_id, with_for_update=True, populate_existing=True)
+        retire(self.db, kb.active_index)
+        retire(self.db, kb.build_id)
         await self.repo.delete(kb)

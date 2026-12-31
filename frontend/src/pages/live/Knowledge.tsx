@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Download, Plus, Search, Upload, Trash2 } from "lucide-react";
 import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 import { Drawer } from "@/components/ui/Drawer";
@@ -16,25 +16,31 @@ import {
   type Kb,
   type Doc,
   type Hit,
+  type Model,
+  type RetrievalMode,
 } from "@/api/live";
-import { Access, Page, Notice } from "./Common";
+import { Access, Page, Notice, selectClass } from "./Common";
 
 const statusLabels: Record<string, string> = {
   queued: "排队中",
   processing: "处理中",
-  ready: "可检索",
+  ready: "关键词就绪",
   failed: "处理失败",
 };
 
 function DocumentList({ kb, onPolicy }: { kb: Kb; onPolicy: (url: string) => void }) {
+  const client = useQueryClient();
   const path = "/knowledge-bases/" + kb.id + "/documents";
   const docs = useQuery({
-    queryKey: ["live", path],
+    queryKey: ["live", path, kb.active_index],
     queryFn: () => list<Doc>(path),
     refetchInterval: (q) =>
       q.state.data?.some((d) => ["queued", "processing"].includes(d.status)) ? 2000 : false,
     refetchOnWindowFocus: true,
   });
+  useEffect(() => {
+    if (docs.data) client.invalidateQueries({ queryKey: ["live", "/knowledge-bases"] });
+  }, [client, docs.data]);
   const [focus, setFocus] = useState<Doc | null>(null);
   const chunks = useQuery({
     queryKey: ["live", "chunks", focus?.id],
@@ -98,6 +104,9 @@ function DocumentList({ kb, onPolicy }: { kb: Kb; onPolicy: (url: string) => voi
               >
                 {d.enabled ? statusLabels[d.status] : "已停用"}
               </Badge>
+              {d.enabled && kb.active_index && d.vector_version === kb.active_index && (
+                <Badge variant="blue">向量就绪</Badge>
+              )}
               {d.chunk_count} 段 · {Math.ceil(d.size_bytes / 1024)} KB
             </div>
           </div>
@@ -164,16 +173,190 @@ function DocumentList({ kb, onPolicy }: { kb: Kb; onPolicy: (url: string) => voi
   );
 }
 
+const vectorLabels: Record<string, string> = {
+  off: "未启用",
+  idle: "等待可用文档",
+  queued: "排队中",
+  processing: "正在构建",
+  failed: "构建失败",
+  ready: "已就绪",
+};
+
+function ModelSelect({
+  models,
+  value,
+  onChange,
+}: {
+  models: Model[];
+  value: number;
+  onChange: (id: number) => void;
+}) {
+  return (
+    <select
+      className={selectClass}
+      aria-label="向量模型"
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+    >
+      <option value={0}>仅关键词</option>
+      {!!value && !models.some((m) => m.id === value) && (
+        <option disabled value={value}>
+          当前模型不可用
+        </option>
+      )}
+      {models.map((m) => (
+        <option key={m.id} value={m.id} disabled={!m.enabled}>
+          {m.name} · {m.dimension} 维{!m.enabled && "（不可用）"}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const costHint = "启用后，新增、重新启用文档或重建会把全库已启用的片段发送至所选向量模型，在线服务可能计费。";
+
+function IndexPanel({ kb, models }: { kb: Kb; models: Model[] }) {
+  const [target, setTarget] = useState(kb.embedding_model_id ?? 0);
+  const pending = ["queued", "processing"].includes(kb.vector_status);
+  const save = useAction(
+    () =>
+      api("/knowledge-bases/" + kb.id, "PATCH", {
+        embedding_model_id: target || null,
+        rebuild: !!target,
+      }),
+    () => toast.success(target ? "已提交索引任务" : "已关闭向量检索"),
+  );
+  return (
+    <Card className="p-5 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-semibold">向量索引</h2>
+        <Badge variant={kb.vector_status === "failed" ? "rose" : kb.active_index ? "emerald" : "default"}>
+          {vectorLabels[kb.vector_status]}
+        </Badge>
+        {kb.active_index && (
+          <span className="text-xs text-slate-500">
+            使用中 · {models.find((m) => m.id === kb.active_model_id)?.name || "当前模型"} · {kb.index_kind} ·{" "}
+            {kb.active_index.slice(-8)}
+          </span>
+        )}
+      </div>
+      {kb.can_manage && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <ModelSelect models={models} value={target} onChange={setTarget} />
+            </div>
+            <Button
+              variant="secondary"
+              loading={save.isPending}
+              disabled={(!target && !kb.embedding_model_id) || (!!target && pending)}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    target ? costHint + "确认开始构建？" : "关闭后会移除索引，向量助手将无法检索。确认关闭？",
+                  )
+                )
+                  save.mutate();
+              }}
+            >
+              {!target
+                ? "关闭索引"
+                : target !== kb.embedding_model_id
+                  ? "绑定并构建"
+                  : kb.vector_status === "failed"
+                    ? "重试构建"
+                    : "重建索引"}
+            </Button>
+          </div>
+          <p className="text-xs text-slate-500">
+            {models.length ? costHint : "请先在模型管理中添加向量模型，或配置服务端 EMBEDDING_BASE_URL。"}
+          </p>
+          {pending && (
+            <div className="space-y-1 text-xs">
+              <progress
+                aria-label="构建进度"
+                className="w-full"
+                max={kb.vector_total || 1}
+                value={kb.vector_total ? kb.vector_done : undefined}
+              />
+              {kb.vector_total ? kb.vector_done + " / " + kb.vector_total + " 个片段" : "正在准备片段"}
+            </div>
+          )}
+          {kb.vector_error && (
+            <p role="alert" className="text-sm text-rose-600">
+              {kb.vector_error}。{kb.active_index ? "旧索引仍可用。" : "可继续使用关键词检索。"}
+            </p>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function HitTest({ kb }: { kb: Kb }) {
   const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<RetrievalMode>("keyword");
+  const [topK, setTopK] = useState(4);
+  const [threshold, setThreshold] = useState(0.55);
   const results = useAction(() =>
     api<{ hits: Hit[]; elapsed_ms: number }>("/knowledge-bases/" + kb.id + "/search", "POST", {
       query: query.trim(),
+      mode,
+      top_k: topK,
+      score_threshold: threshold,
     }),
   );
   return (
     <Card className="p-5 space-y-3">
       <h2 className="font-semibold">检索测试</h2>
+      <fieldset disabled={results.isPending} className="grid gap-4 sm:grid-cols-3 items-center text-sm">
+        <select
+          aria-label="检索方式"
+          className={selectClass}
+          value={mode}
+          onChange={(e) => {
+            const next = e.target.value === "vector" ? "vector" : "keyword";
+            setMode(next);
+            setThreshold(next === "vector" ? 0.54 : 0.55);
+            results.reset();
+          }}
+        >
+          <option value="keyword">关键词</option>
+          <option value="vector" disabled={!kb.active_index}>
+            向量{!kb.active_index && "（索引未就绪）"}
+          </option>
+        </select>
+        <label>
+          最多 {topK} 个片段
+          <input
+            className="w-full"
+            type="range"
+            min={1}
+            max={20}
+            value={topK}
+            onChange={(e) => {
+              setTopK(+e.target.value);
+              results.reset();
+            }}
+          />
+        </label>
+        <label>
+          最低{mode === "vector" ? "余弦相似度" : "相关度"} {threshold.toFixed(2)}
+          <input
+            className="w-full"
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={threshold}
+            onChange={(e) => {
+              setThreshold(+e.target.value);
+              results.reset();
+            }}
+          />
+        </label>
+      </fieldset>
+      {mode === "vector" && <p className="text-xs text-slate-500">问题将发送给当前生效的向量模型。</p>}
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -184,7 +367,11 @@ function HitTest({ kb }: { kb: Kb }) {
         <Input
           placeholder="用当前账号查找原文，例如 年假怎么申请？"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          disabled={results.isPending}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            results.reset();
+          }}
         />
         <Button disabled={!query.trim()} loading={results.isPending}>
           <Search className="size-4" />
@@ -210,7 +397,16 @@ function HitTest({ kb }: { kb: Kb }) {
 }
 
 export function LiveKnowledge() {
-  const bases = useRows<Kb>("/knowledge-bases");
+  const bases = useQuery({
+    queryKey: ["live", "/knowledge-bases"],
+    queryFn: () => list<Kb>("/knowledge-bases"),
+    refetchInterval: (q) =>
+      q.state.data?.some((b) => ["queued", "processing"].includes(b.vector_status)) ? 2000 : false,
+  });
+  const readModels = useAuthStore((s) => s.user?.permissions?.includes("model:read"));
+  const models = useRows<Model>("/models", !!readModels);
+  const embeddings = models.data?.filter((m) => m.kind === "embedding") ?? [];
+  const [embeddingId, setEmbeddingId] = useState(0);
   const [selected, setSelected] = useState(0);
   const kb = bases.data?.find((x) => x.id === selected) ?? bases.data?.[0];
   const canCreate = useAuthStore((s) => s.user?.permissions?.includes("kb:manage"));
@@ -223,6 +419,7 @@ export function LiveKnowledge() {
   const [keys, setKeys] = useState<string[]>([]);
   function open(type: string) {
     setPanel(type);
+    setEmbeddingId(0);
     setName("");
     setFile(null);
     setPolicy(openAccess);
@@ -242,7 +439,11 @@ export function LiveKnowledge() {
   const save = useAction(
     async () => {
       if (panel === "新建知识库") {
-        const created = await api<Kb>("/knowledge-bases", "POST", { name: name.trim(), access: policy });
+        const created = await api<Kb>("/knowledge-bases", "POST", {
+          name: name.trim(),
+          access: policy,
+          embedding_model_id: embeddingId || null,
+        });
         setSelected(created.id);
       } else if (panel === "上传文档" && kb && file) {
         let file_id = stagedId;
@@ -317,8 +518,11 @@ export function LiveKnowledge() {
                 </>
               )}
             </div>
+            {(kb.can_manage || kb.embedding_model_id) && (
+              <IndexPanel key={kb.embedding_model_id} kb={kb} models={embeddings} />
+            )}
             <DocumentList kb={kb} onPolicy={editPolicy} />
-            <HitTest kb={kb} />
+            <HitTest key={kb.active_index} kb={kb} />
           </div>
         )}
       </div>
@@ -367,6 +571,16 @@ export function LiveKnowledge() {
               onChange={(e) => setName(e.target.value)}
               placeholder={panel === "上传文档" ? "文档标题" : "知识库名称"}
             />
+          )}
+          {panel === "新建知识库" && (
+            <label className="block space-y-2 text-sm">
+              <span>向量模型（可选）</span>
+              <ModelSelect models={embeddings} value={embeddingId} onChange={setEmbeddingId} />
+            </label>
+          )}
+          {((panel === "新建知识库" && !!embeddingId) ||
+            (panel === "上传文档" && !!kb?.embedding_model_id)) && (
+            <p className="text-xs text-slate-500">{costHint}</p>
           )}
           <Access value={policy} onChange={setPolicy} />
         </div>

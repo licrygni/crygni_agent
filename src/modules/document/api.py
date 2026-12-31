@@ -93,14 +93,14 @@ async def chunks(document_id: int, params: PageParams = Depends(), svc=Depends(r
 
 @router.get("/document-tasks/{task_id}", response_model=ResponseSchema[TaskRead])
 async def progress(task_id: int, svc=Depends(manage_docs)):
-    return ResponseSchema(data=TaskRead.model_validate(await svc.task(task_id)))
+    return ResponseSchema(data=await svc.progress(await svc.task(task_id)))
 
 
 @router.post("/documents/{document_id}/retry", response_model=ResponseSchema[TaskRead])
 async def retry(
     document_id: int, key: RequestKey, tasks: BackgroundTasks, svc=Depends(manage_docs)
 ):
-    return ResponseSchema(data=TaskRead.model_validate(await svc.retry(document_id, key, tasks)))
+    return ResponseSchema(data=await svc.progress(await svc.retry(document_id, key, tasks)))
 
 
 @router.patch("/documents/{document_id}", response_model=ResponseSchema[DocumentRead])
@@ -109,6 +109,10 @@ async def update_document(document_id: int, data: DocumentUpdate, svc=Depends(ma
     changes = data.model_dump(exclude_none=True)
     if not changes:
         raise BizException(422, "请提供标题或启用状态")
+    if "enabled" in changes and changes["enabled"] != doc.enabled and doc.status == "ready":
+        from src.workers.vector_tasks import document_change
+
+        await document_change(svc.db, doc, removed=not changes["enabled"])
     for field, value in changes.items():
         setattr(doc, field, value)
     await svc.repo.update(doc)

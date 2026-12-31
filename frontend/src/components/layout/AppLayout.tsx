@@ -168,7 +168,7 @@ export function AppLayout() {
                   {mode === "real" ? "Crygni Agent" : "晨光智能体"}
                 </div>
                 <div className="text-[10px] font-mono text-slate-400 truncate">
-                  Crygni Agent · v1.0
+                  Crygni Agent · v2.0
                 </div>
               </div>
             )}

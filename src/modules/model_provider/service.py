@@ -57,9 +57,15 @@ async def generate(messages, temperature=0.2, top_p=1.0, stream=True, *, model_i
 
 
 async def ping(model_id):
-    async with SessionLocal() as db:
-        model = await get_model(db, model_id)
+    from src.modules.model_provider.embedding import embed_query, model_space
+
     start = perf_counter()
+    async with SessionLocal() as db:
+        model = await get_model(db, model_id, kinds=("llm", "extractive", "embedding"))
+        if model.kind == "embedding":
+            _, space = await model_space(db, model_id)
+    if model.kind == "embedding":
+        await embed_query(model_id, "向量连接测试", space=space)
     if model.kind == "llm":
         async for _ in generate(
             [{"role": "user", "content": "请只回答 OK"}], stream=False, model_id=model_id

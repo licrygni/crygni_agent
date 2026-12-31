@@ -16,6 +16,9 @@ from src.modules.model_provider.repository import ProviderRepository
 from src.modules.model_provider.schema import ModelRead, ProviderRead
 
 
+ENV_EMBEDDING_ID = 2147483647
+
+
 def endpoint(url: str, managed=True) -> str:
     try:
         parsed = httpx.URL(url)
@@ -133,6 +136,25 @@ async def catalog(db):
                 remote_name=settings.LLM_MODEL,
             )
         )
+    if settings.EMBEDDING_BASE_URL and settings.EMBEDDING_MODEL:
+        try:
+            url = endpoint(settings.EMBEDDING_BASE_URL, managed=False)
+            enabled = bool(settings.EMBEDDING_API_KEY.get_secret_value()) or httpx.URL(
+                url
+            ).host in {"localhost", "127.0.0.1", "::1"}
+        except BizException:
+            enabled = False
+        result.append(
+            ModelRead(
+                id=ENV_EMBEDDING_ID,
+                provider_id=ENV_EMBEDDING_ID,
+                name=settings.EMBEDDING_MODEL,
+                remote_name=settings.EMBEDDING_MODEL,
+                dimension=settings.EMBEDDING_DIMENSION,
+                kind="embedding",
+                enabled=enabled,
+            )
+        )
     for row, provider in await ProviderRepository(db).models():
         model = ModelRead.model_validate(row)
         model.enabled = provider.enabled
@@ -153,14 +175,22 @@ def context_id(model):
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
-async def get_model(db, model_id):
+async def get_model(db, model_id, *, kinds=("llm", "extractive")):
     for model in await catalog(db):
-        if model.id == model_id and model.enabled and model.kind in {"llm", "extractive"}:
+        if model.id == model_id and model.enabled and model.kind in kinds:
             return model
-    raise BizException(409, "对话模型尚未配置或当前不可用")
+    raise BizException(409, "模型类型不符、尚未配置或当前不可用")
 
 
-async def connection(model_id):
+async def connection(model_id, *, embedding=False):
+    if embedding and model_id == ENV_EMBEDDING_ID:
+        return (
+            endpoint(settings.EMBEDDING_BASE_URL, managed=False),
+            settings.EMBEDDING_MODEL,
+            settings.EMBEDDING_API_KEY,
+        )
+    if embedding and model_id <= 2:
+        raise BizException(409, "需要向量模型")
     if model_id == 2 and settings.LLM_MODEL:
         return (
             endpoint(settings.LLM_BASE_URL, managed=False),
@@ -168,7 +198,7 @@ async def connection(model_id):
             settings.LLM_API_KEY,
         )
     async with SessionLocal() as db:
-        model = await get_model(db, model_id)
+        model = await get_model(db, model_id, kinds=("embedding",) if embedding else ("llm",))
         provider = await db.get(Provider, model.provider_id)
         record = await ProviderRepository(db).credential(model.provider_id)
         if not provider or not record:

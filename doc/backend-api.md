@@ -1,6 +1,6 @@
 # Crygni Agent 后端详细设计与 API 接口规范
 
-**文档 v0.3 · 检索现状与版本规划**　｜　2026-12-30　｜　HTTP API 前缀 `/api/v1`　｜　[版本迭代计划](iteration-roadmap.md) · [目标契约](./openapi-target.yaml) · [运行指南与代码讲解](./first-release.md)
+**文档 v0.3 · 检索现状与版本规划**　｜　2026-12-31　｜　HTTP API 前缀 `/api/v1`　｜　[版本迭代计划](iteration-roadmap.md) · [目标契约](./openapi-target.yaml) · [运行指南与代码讲解](./first-release.md)
 
 **第一版要交付的体验**　管理员上传《休假办法》和受限的《薪酬表》，发布一个人事助手。员工和 HR 都能查休假制度，只有获得授权的 HR 能查薪酬。撤销授权后，旧引用、历史回答、模型输入和调试信息都不能继续暴露受限资料。
 
@@ -9,13 +9,13 @@
 | 你现在想做什么 | 从这里开始 |
 | --- | --- |
 | 初次开发 | [开发顺序](#plan) → [分层与数据关系](#design) → [第一张任务单 U01](#first-task) |
-| 继续迭代 | [当前练习与验收](iteration-roadmap.md#next) · [各版本涉及的接口](#iterations) · [S01 当前支持范围](#rag) |
+| 继续迭代 | [当前练习与验收](v2-m1.md) · [各版本涉及的接口](#iterations) · [S01 当前支持范围](#rag) |
 | 比对已有代码 | [当前路径与迁移表](#live) · [响应与异常差异](#rules) |
 | 写某一条接口 | [按模块查找](#index) → 点击请求或返回类型 → 对照示例和验收条件 |
 | 调试完整问答 | [联调步骤](#walk) · [流式事件](#events) · [验收矩阵](#accept) |
 | 标记开发进度 | [完成标准与变更记录](#changes) · [学习路线](./learning-roadmap.md) |
 
-> **从一次问答开始。** 请先按[首版指南](first-release.md)上传虚构手册。默认 `model_id=1` 使用原文检索。外部模型由部署方选配，已使用虚构资料完成两次 DeepSeek 真实调用。向量检索、重排、评测和运营分析尚未接通。
+> **从一次问答开始。** 请先按[首版指南](first-release.md)上传虚构手册。默认 `model_id=1` 使用原文检索。外部模型由部署方选配，已使用虚构资料完成两次 DeepSeek 真实调用。向量检索和离线评测见 [V2.0 验收记录](v2-release.md)。混合检索、重排和运营分析仍在规划中。
 
 <a id="plan"></a>
 
@@ -41,11 +41,11 @@ P0 是首版目标范围，P1 在核心流程通过后补齐，P2 用于运营�
 | 产品阶段 | 相关接口 | 当前可用范围或计划变更 |
 | --- | --- | --- |
 | [V1.0 关键词检索](iteration-roadmap.md#v1) · 当前 | [D01、D05–D07](#docs)、[S01](#rag)、[A01、A04、A05](#agent)、[C06–C09](#chat) | 分块存入 MySQL，S01 按摘录打分。问答使用发布时的检索配置，无证据时返回空引用。离线题集可运行 |
-| [V2.0 向量检索](iteration-roadmap.md#v2) · 计划 | [K01、K04](#kb)、D01、D06、D07、[M04–M06](#models)、S01、A01、A04、A05 | 拟开放向量模型绑定和 `mode=vector`。先约定维度、索引就绪条件、分数范围、重建与回退行为，再启用参数 |
+| [V2.0 向量检索](iteration-roadmap.md#v2) · M1–M8 已完成 | [K01、K04](#kb)、D01、D06、D07、[M04–M06](#models)、S01、A01、A04、A05 | 现有 S01 已建立[关键词基线](v2-m1.md)。[精确向量检索](v2-m2.md)可离线运行。已接入 Milvus Standalone，支持向量模型绑定和 `mode=vector`，见[逐题评测](v2-results.md) |
 | [V3.0 混合检索](iteration-roadmap.md#v3) · 计划 | S01、A01、A04、A05、[E01–E08](#eval) | 拟开放 `mode=hybrid` 和重排，实验记录检索配置及资料版本。BM25、融合和改写策略尚无独立请求参数 |
 | [V4.0 运行管理](iteration-roadmap.md#v4) · 计划 | [X01–X03](#trace)、[B01–B02](#stats)、E01–E08 | 追踪、审计、用量与自动回归。租户和工作流需另行评审，尚未计入 102 个操作 |
 
-**其他待排期能力**　I05、I06、U09、M07–M09、A09–A11、C04、C10、C11、T01–T07 仍按 [P1 清单](#index) 管理。采用哪一种向量数据库尚未决定，前端无需指定底层存储。
+**其他待排期能力**　I05、I06、U09、M07–M09、A09–A11、C04、C10、C11、T01–T07 仍按 [P1 清单](#index) 管理。后端使用 Milvus Standalone，前端无需指定底层存储。
 
 <a id="index"></a>
 
@@ -482,11 +482,11 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 知识库保存访问范围。管理员配置时使用角色 ID，检索时依据服务端查到的角色匹配。[访问规则](../src/modules/knowledge/access.py) 由 [知识库服务](../src/modules/knowledge/service.py) 对库、文档分别执行。
 
-**当前联调**　[知识库请求模型](../src/modules/knowledge/schema.py) 规定 K01 的 `embedding_model_id` 只能省略或为 `null`，传模型 ID 返回 422。K04 当前只接收 `name`、`description`，传入 `embedding_model_id` 即使为 `null` 也返回 422。下表中的向量模型 ID 和重建规则是 V2.0 的设计目标。
+**当前联调**　[知识库请求模型](../src/modules/knowledge/schema.py) 支持 K01 绑定向量模型。K04 省略模型保留绑定，传 `null` 停用，切换模型须同时传 `rebuild=true`。在同一模型下也能显式重建。
 
 | 操作 | 方法与目标路径 | 权限 | 请求 | data | 规则与异常 |
 | --- | --- | --- | --- | --- | --- |
-| `K01` 创建知识库 · P0 新增 | `POST /knowledge-bases` | `kb:manage` | [`KbCreate`](#type-kbcreate) | [`KnowledgeBase`](#type-knowledgebase) | 当前用户为负责人。重复名称返回 409，首版传非空向量模型 ID 返回 422。 |
+| `K01` 创建知识库 · P0 新增 | `POST /knowledge-bases` | `kb:manage` | [`KbCreate`](#type-kbcreate) | [`KnowledgeBase`](#type-knowledgebase) | 当前用户为负责人。名称重复、模型类型错误或不可用返回 409。 |
 | `K02` 知识库列表 · P0 新增 | `GET /knowledge-bases` | `kb:read` | Q `@page` | [`Page<KnowledgeBase>`](#type-knowledgebase) | 仅显示可读库。 |
 | `K03` 知识库详情 · P0 新增 | `GET /knowledge-bases/{kb_id}` | `kb:read` | — | [`KnowledgeBase`](#type-knowledgebase) | 校验库访问范围。 |
 | `K04` 修改知识库 · P0 新增 | `PATCH /knowledge-bases/{kb_id}` | `kb:manage` | [`KbPatch`](#type-kbpatch) | [`KnowledgeBase`](#type-knowledgebase) | 仅负责人。 另见 409 |
@@ -500,8 +500,8 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 | --- | --- | --- |
 | <a id="type-policy"></a>`Policy` | `visibility:public/restricted` `role_ids:id[]` | public 要求 []，restricted 至少一个有效角色。保存前校验资源负责人仍有权访问。 |
 | <a id="type-kbcreate"></a>`KbCreate` | `name:str(100)` `description?:str(500)` `embedding_model_id?:id~` [`access:Policy`](#type-policy) | 名称在同一负责人下唯一。省略模型时先启用关键词检索。 |
-| <a id="type-kbpatch"></a>`KbPatch` | `name?:str(100)` `description?:str(500)` `embedding_model_id?:id~` | 至少一项。有索引后切换向量模型会改变向量空间，先拒绝并提示重建。 |
-| <a id="type-knowledgebase"></a>`KnowledgeBase` | `id:id` `name:str(100)` `description:str` `embedding_model_id:id~` `document_count:int` `chunk_count:int` `can_manage:bool` `updated_at:time` | 计数只含可见数据，未配置向量模型时该字段为 null。 |
+| <a id="type-kbpatch"></a>`KbPatch` | `name?:str(100)` `description?:str(500)` `embedding_model_id?:id~` `rebuild?:bool=false` | 至少一项。重建失败保留旧集合。 |
+| <a id="type-knowledgebase"></a>`KnowledgeBase` | `id:id` `name:str(100)` `description:str` `embedding_model_id:id~` `active_model_id:id~` `active_index:str~` `index_kind:str~` `vector_status:str` `vector_done:int` `vector_total:int` `vector_error:str~` `document_count:int` `chunk_count:int` `can_manage:bool` `updated_at:time` | 计数只含可见数据，未配置向量模型时该字段为 null。 |
 
 #### K01 · 创建知识库示例
 
@@ -563,8 +563,8 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 | `D03` 查看文档信息 · P0 新增 | `GET /documents/{document_id}` | `kb:read` | — | [`Document`](#type-document) | 重新检查父库与文档授权。 |
 | `D04` 下载原文 · P0 新增 | `GET /documents/{document_id}/content` | `kb:read` | — | `binary` | 仅可读且 ready、启用的文档。 |
 | `D05` 分块预览 · P0 新增 | `GET /documents/{document_id}/chunks` | `kb:read` | Q `@page` | [`Page<Chunk>`](#type-chunk) | 检查当前访问范围后读取正文。 |
-| `D06` 处理进度 · P0 新增 | `GET /document-tasks/{task_id}` | `kb:manage` | — | [`Task`](#type-task) | 按任务所属库限制，终态停止轮询。 |
-| `D07` 重试失败任务 · P0 新增 | `POST /documents/{document_id}/retry` | `kb:manage` | 幂等键 | [`Task`](#type-task) | 仅 failed 可重试，新任务递增 attempt。 另见 409 |
+| `D06` 处理进度 · P0 新增 | `GET /document-tasks/{task_id}` | `kb:manage` | — | [`Task`](#type-task) | 分开报告当前文档状态和所属库的向量状态。 |
+| `D07` 重试失败任务 · P0 新增 | `POST /documents/{document_id}/retry` | `kb:manage` | 幂等键 | [`Task`](#type-task) | 文档失败时新任务递增 attempt。文档就绪而向量构建失败时只重建库索引，沿用原任务 ID。 另见 409 |
 | `D08` 修改或停用 · P0 新增 | `PATCH /documents/{document_id}` | `kb:manage` | [`DocPatch`](#type-docpatch) | [`Document`](#type-document) | 禁用即时生效，异步同步索引。 |
 | `D09` 移除文档 · P0 新增 | `DELETE /documents/{document_id}` | `kb:manage` | — | `null` | 先撤销读取，再清理分块、向量与原件。 |
 | `D10` 查询文档授权 · P0 新增 | `GET /documents/{document_id}/access` | `kb:manage` | — | [`Policy`](#type-policy) | 返回文档自身策略，另查 K06 了解上层范围。 |
@@ -575,9 +575,9 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 | 类型 | 字段 | 约束与说明 |
 | --- | --- | --- |
 | <a id="type-doccreate"></a>`DocCreate` | `file_id:id` `title:str(200)` [`access:Policy`](#type-policy) `chunk_size?:100..4000=500` `overlap?:0..500=50` | 按字符数限制块长，优先沿句子边界切分，实际重叠可变。重叠参数必须小于块长。file_id 必须属于调用者且未绑定。 |
-| <a id="type-document"></a>`Document` | `id:id` `kb_id:id` `file_id:id` `title:text` `size_bytes:int` `media_type:text` `status:queued/processing/ready/failed` `enabled:bool` `chunk_count:int` `task_id:id` `updated_at:time` | task_id 为最近一次任务。初始 enabled=true，状态单独管理。 |
+| <a id="type-document"></a>`Document` | `id:id` `kb_id:id` `file_id:id` `title:text` `size_bytes:int` `media_type:text` `status:queued/processing/ready/failed` `enabled:bool` `chunk_count:int` `task_id:id` `vector_version:str~` `updated_at:time` | task_id 为最近一次任务。初始 enabled=true，状态单独管理。 |
 | <a id="type-docpatch"></a>`DocPatch` | `title?:str(200)` `enabled?:bool` | 至少一项。停用后立即从问答、引用和下载中排除。 |
-| <a id="type-task"></a>`Task` | `id:id` `document_id:id` `state:queued/processing/ready/failed` `step:queued/parse/split/embed/index/complete` `attempt:pos` `error_message:str~` | 失败时保留经过清理的原因和失败步骤。未失败时错误为 null。 |
+| <a id="type-task"></a>`Task` | `id:id` `document_id:id` `state:queued/processing/ready/failed` `step:str` `attempt:pos` `error_message:str~` `vector_status:str` `vector_step:str~` `vector_done:int` `vector_total:int` `vector_error:str~` | 失败时保留经过清理的原因和失败步骤。未失败时错误为 null。 |
 | <a id="type-chunk"></a>`Chunk` | `id:id` `document_id:id` `position:int` `content:text` `token_count:int~` | position 从 0 开始，列表按原文顺序排列。 |
 
 #### D01 · 登记并排队示例
@@ -638,7 +638,7 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 | `M03` 轮换凭证或停用 · P0 新增 | `PATCH /model-providers/{provider_id}` | `model:manage` | [`ProviderPatch`](#type-providerpatch) | [`Provider`](#type-provider) | 轮换后刷新客户端。 另见 409 |
 | `M04` 添加模型 · P0 新增 | `POST /models` | `model:manage` | [`ModelWrite`](#type-modelwrite) | [`Model`](#type-model) | 同一供应商和模型标识不可重复。 另见 409 |
 | `M05` 选取模型 · P0 新增 | `GET /models` | `model:read` | Q `@page` `kind?:extractive/llm/embedding/rerank` `enabled?:bool` | [`Page<Model>`](#type-model) | 编排页禁用不可用的选项。 |
-| `M06` 真实连通性测试 · P0 新增 | `POST /models/{model_id}/test` | `model:manage` | — | [`Ping`](#type-ping) | 原文模式不外发，对话模型发送固定测试消息，可能产生费用。向量与重排模型暂时只可登记。另见 429、502、504 |
+| `M06` 真实连通性测试 · P0 新增 | `POST /models/{model_id}/test` | `model:manage` | — | [`Ping`](#type-ping) | 原文模式不外发，对话和向量模型发送固定测试消息，可能产生费用。向量模型还会检查维度与数值。另见 429、502、504 |
 | `M07` 修改默认或价格 · P1 新增 | `PATCH /models/{model_id}` | `model:manage` | [`ModelPatch`](#type-modelpatch) | [`Model`](#type-model) | 默认切换事务内完成。 另见 409 |
 | `M08` 移除模型 · P1 新增 | `DELETE /models/{model_id}` | `model:manage` | — | `null` | 仍被使用的模型返回冲突。 另见 409 |
 | `M09` 移除供应商 · P1 新增 | `DELETE /model-providers/{provider_id}` | `model:manage` | — | `null` | 先解除模型关联。 另见 409 |
@@ -699,16 +699,17 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 | 操作 | 方法与目标路径 | 权限 | 请求 | data | 规则与异常 |
 | --- | --- | --- | --- | --- | --- |
-| `S01` 检索测试 · P0 新增 | `POST /knowledge-bases/{kb_id}/search` | `kb:read` | [`Search`](#type-search) | [`Results`](#type-results) | 限制在本库。当前只执行关键词检索，未开放的检索能力返回 409。 |
+| `S01` 检索测试 · P0 新增 | `POST /knowledge-bases/{kb_id}/search` | `kb:read` | [`Search`](#type-search) | [`Results`](#type-results) | 限制在本库。支持关键词和向量检索，未开放能力返回 409。 |
 
-#### 首版参数边界
+#### V2.0 参数边界
 
 下表假设身份、资源权限和其他参数均有效。适用于 [S01 请求](../src/modules/retrieval/schema.py) 和 [A01、A04 的草稿配置](../src/modules/agent/service.py)。枚举中的预留值通过字段校验后，业务层仍会核对该能力是否可用。
 
 | 参数或场景 | 当前行为 |
 | --- | --- |
 | 省略 `mode` 或指定 `keyword`，`rerank_model_id` 省略或为 `null` | 执行关键词检索或保存配置。默认 K 为 4，阈值为 0.55 |
-| `mode=vector`、`mode=hybrid` 或填写非空重排模型 ID | 409，不会改用关键词模式继续执行 |
+| `mode=vector` | 要求每个可读库有生效索引且模型版本一致。默认 K 为 4，阈值为 0.54。索引未就绪返回 409。模型或存储故障返回 502、503、504 |
+| `mode=hybrid` 或填写非空重排模型 ID | 409，不会改用关键词模式继续执行 |
 | 未定义的模式、K 超出 1–20、阈值超出 0–1，或给 S01 传 `role_ids` | 422。角色由服务端读取 |
 | 有权访问该库，但未找到符合条件的资料 | S01 返回 200，`data.hits=[]`。问答无其他来源时，C07 的 `data.outcome` 或 C08 的 `done.outcome` 为 `no_evidence`，引用为空 |
 
@@ -716,8 +717,8 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 | 类型 | 字段 | 约束与说明 |
 | --- | --- | --- |
-| <a id="type-search"></a>`Search` | `query:str(2000)` `top_k?:1..20=4` `score_threshold?:ratio=0.55` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | V1.0 仅支持 keyword。vector 计划在 V2.0 开放，hybrid 和重排计划在 V3.0 开放。 |
-| <a id="type-hit"></a>`Hit` | `chunk_id:id` `document_id:id` `title:text` `excerpt:text` `score:ratio` `position:int` | keyword 模式按实际返回的 excerpt 打分。先检查原句中的编号和条件，再按阈值过滤、同文档摘录去重、取前 K 条。分数仅用于同一配置内排序。 |
+| <a id="type-search"></a>`Search` | `query:str(2000)` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | 支持 keyword 和 vector。hybrid 和重排计划在 V3.0 开放。 |
+| <a id="type-hit"></a>`Hit` | `chunk_id:id` `document_id:id` `title:text` `excerpt:text` `score:ratio` `position:int` | vector 使用余弦相似度，排除负值并将浮点溢出上限截为 1。keyword 模式按实际返回的 excerpt 打分。先检查原句中的编号和条件，再按阈值过滤、同文档摘录去重、取前 K 条。分数仅用于同一配置内排序。 |
 | <a id="type-results"></a>`Results` | [`hits:Hit[]`](#type-hit) `elapsed_ms:int` | 按最终分数降序，分数相同按 chunk_id 升序。无可见依据返回空数组。 |
 
 #### S01 · 检索测试示例
@@ -754,7 +755,7 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 **当前执行顺序**　筛选可读、启用、就绪的文档 → 遍历分块 → 在每块中核对编号、所问条件与单位，选出至多一条候选摘录 → 按摘录分数过滤、去重并保留前 K 条。正分且达到阈值才可入选。词面得分不代表答案正确的概率。参见[检索测试](../test/test_retrieval.py)。
 
-**后续约束**　向量检索与融合也要在授权范围内选出最终的 K 条。外部重排前必须先过滤无权片段。不同策略的评分范围和阈值要分别验证。
+**权限约束**　向量检索先按准入文档过滤，返回前回查权限、当前索引和原文。外部重排前必须先过滤无权片段。不同策略的评分范围和阈值要分别验证。
 
 **回归用例**　候选第一条为薪酬表，仅 HR 可读。第二条为全员手册，均满足阈值。K=1 时，员工得到手册，HR 得到薪酬表。把手册禁用后员工得到 `{"hits":[],"elapsed_ms":12}`，具体耗时以实际为准。不要返回被过滤的标题、片段数量和原文。
 
@@ -784,7 +785,7 @@ HTTP 状态与响应体的 code 一致。403 保留登录状态，401 清除失�
 
 | 类型 | 字段 | 约束与说明 |
 | --- | --- | --- |
-| <a id="type-agentwrite"></a>`AgentWrite` | `name:str(100)` `description?:str(500)` `category?:str(50)` `model_id:id` `system_prompt:str(12000)` `kb_ids:id[]` [`access:Policy`](#type-policy) `temperature?:0.0..2.0=0.7` `top_p?:ratio=1` `history_turns?:0..20=4` `opening_message?:str(500)` `suggested_questions?:str[]` `top_k?:1..20=4` `score_threshold?:ratio=0.55` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | 选择内置原文检索（model_id=1，extractive）或可用的 llm。检索参数遵循 [S01 当前限制](#rag)。发布前，绑定的库中须至少有一份发布者可读的可用文档。 |
+| <a id="type-agentwrite"></a>`AgentWrite` | `name:str(100)` `description?:str(500)` `category?:str(50)` `model_id:id` `system_prompt:str(12000)` `kb_ids:id[]` [`access:Policy`](#type-policy) `temperature?:0.0..2.0=0.7` `top_p?:ratio=1` `history_turns?:0..20=4` `opening_message?:str(500)` `suggested_questions?:str[]` `top_k?:1..20=4` `score_threshold?:ratio` `mode?:keyword/vector/hybrid=keyword` `rerank_model_id?:id~` | 选择内置原文检索（model_id=1，extractive）或可用的 llm。检索参数遵循 [S01 当前限制](#rag)。发布前，绑定的库中须至少有一份发布者可读的可用文档。 |
 | <a id="type-agentdraft"></a>`AgentDraft` | `id:id` `draft_revision:pos` `published_version:pos~` [`config:AgentWrite`](#type-agentwrite) `updated_at:time` | 草稿修订号随保存递增，published_version 为 null 表示未发布或已下架。 |
 | <a id="type-savedraft"></a>`SaveDraft` | `expected_revision:pos` [`config:AgentWrite`](#type-agentwrite) | 编辑时带上上次读取的修订号，防止互相覆盖。 |
 | <a id="type-publish"></a>`Publish` | `expected_revision:pos` `note?:str(200)` | 只发布指定修订，版本号服务端递增。 |
@@ -1239,4 +1240,4 @@ conda run --no-capture-output -n agent_env python -m pytest -q
 | 0.2 | 2026-12-29 | 实现 P0 请求路径与首版问答，补充两份迁移、初始化脚本、测试和可复现的权限实验。 |
 | 0.3 | 2026-12-30 | 增加 V1.0–V4.0 对照，核对关键词检索、向量预留参数、草稿回答方式与历史条件，同步目标契约说明。方法、路径和请求响应结构未变 |
 
-**下一次评审**　完成[会议室预约练习](iteration-roadmap.md#next)，分别记录固定题、独立题和权限回归的结果，再确定 V2.0 向量实验的对照组。
+**V2.0 M1–M2**　[关键词对照组](v2-m1.md)已冻结。检索服务增加小时、分钟与预约提前量检查。[M2](v2-m2.md) 的原始余弦范围为 [-1, 1]，仅用于离线候选排序。S01 的接口结构、默认值和权限规则保持不变。

@@ -22,13 +22,18 @@ class AgentService:
 
     async def validate(self, config):
         await get_model(self.db, config.model_id)
-        if config.mode != "keyword" or config.rerank_model_id is not None:
-            raise BizException(409, "首版仅支持关键词检索")
+        if config.mode == "hybrid" or config.rerank_model_id is not None:
+            raise BizException(409, "暂未开放混合检索和重排")
         await self.kb.validate_policy(config.access)
         if len(set(config.kb_ids)) != len(config.kb_ids):
             raise BizException(422, "不能重复绑定知识库")
         for kb_id in config.kb_ids:
             await self.kb.get(kb_id)
+        if config.mode == "vector":
+            from src.modules.retrieval.semantic import check_space
+
+            bases = await self.kb.repo.list_bases(config.kb_ids)
+            return await check_space(self.db, bases)
 
     async def create(self, config):
         await self.validate(config)
@@ -53,7 +58,7 @@ class AgentService:
         if agent.draft_revision != data.expected_revision:
             raise BizException(409, "草稿已更新，请刷新")
         config = AgentWrite.model_validate(agent.config)
-        await self.validate(config)
+        space = await self.validate(config)
         if not await self.kb.visible_docs(config.kb_ids):
             raise BizException(409, "请先在知识库中加入可用文档")
         version = await self.repo.next_version(agent_id)
@@ -63,6 +68,7 @@ class AgentService:
             revision=agent.draft_revision,
             config=agent.config,
             note=data.note,
+            embedding_space=space,
         )
         self.db.add(snap)
         agent.published_version = version

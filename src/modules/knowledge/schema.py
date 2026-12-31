@@ -21,10 +21,12 @@ class KbCreate(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
     access: AccessPolicy
-    embedding_model_id: None = None
+    embedding_model_id: PositiveInt | None = None
 
 
 class KbPatch(BaseModel, extra="forbid", str_strip_whitespace=True):
+    embedding_model_id: PositiveInt | None = None
+    rebuild: bool = False
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=500)
 
@@ -33,7 +35,14 @@ class KbRead(BaseModel, from_attributes=True):
     id: int
     name: str
     description: str
-    embedding_model_id: None = None
+    embedding_model_id: int | None = None
+    active_model_id: int | None = None
+    active_index: str | None = None
+    index_kind: str | None = None
+    vector_status: str = "off"
+    vector_done: int = 0
+    vector_total: int = 0
+    vector_error: str | None = None
     document_count: int = 0
     chunk_count: int = 0
     updated_at: datetime

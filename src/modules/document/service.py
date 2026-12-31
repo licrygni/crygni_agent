@@ -30,6 +30,23 @@ class DocumentService:
         await self.get(task.document_id, manage=True)
         return task
 
+    async def progress(self, task):
+        from src.modules.document.schema import TaskRead
+
+        doc = await self.get(task.document_id, manage=True)
+        base = await self.kb.get(doc.kb_id, manage=True)
+        result = TaskRead.model_validate(task)
+        result.vector_status = base.vector_status
+        result.vector_step = {
+            "queued": "waiting",
+            "processing": "embedding_and_upsert",
+            "ready": "complete",
+            "failed": "failed",
+        }.get(base.vector_status)
+        result.vector_done, result.vector_total = base.vector_done, base.vector_total
+        result.vector_error = base.vector_error
+        return result
+
     async def info(self, doc):
         return (await self.repo.summaries([doc]))[0]
 
@@ -62,6 +79,20 @@ class DocumentService:
         op = await begin_operation(self.db, self.kb.user.id, f"retry:{doc_id}", key, b"")
         if op.result_id:
             return await self.task(op.result_id)
+        if doc.status == "ready" and doc.enabled:
+            from src.modules.knowledge.model import KnowledgeBase
+            from src.workers.vector_tasks import queue_build
+
+            kb = await self.db.get(
+                KnowledgeBase, doc.kb_id, with_for_update=True, populate_existing=True
+            )
+            if kb.vector_status == "failed" and kb.embedding_model_id:
+                queue_build(self.db, kb)
+                op.result_id = await self.db.scalar(
+                    select(func.max(DocumentTask.id)).where(DocumentTask.document_id == doc_id)
+                )
+                await self.db.commit()
+                return await self.task(op.result_id)
         if doc.status != "failed":
             raise BizException(409, "只有失败的任务可以重新提交")
         last = await self.db.scalar(
@@ -79,6 +110,9 @@ class DocumentService:
     async def remove(self, doc_id):
         doc = await self.get(doc_id, manage=True, lock=True)
         file = await self.db.get(File, doc.file_id)
+        from src.workers.vector_tasks import document_change
+
+        await document_change(self.db, doc, removed=True)
         file.state = "deleting"
         await self.repo.delete(doc)
         await self.db.commit()

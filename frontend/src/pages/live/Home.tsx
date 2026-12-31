@@ -26,7 +26,7 @@ export function LiveHome() {
   return (
     <Page
       title={"你好，" + user?.username}
-      subtitle="当前连接本机服务。原文检索直接展示文档片段，无需外部模型。"
+      subtitle="默认用关键词检索。启用向量检索后，问题会发送至知识库绑定的向量模型。"
     >
       <div className="grid sm:grid-cols-2 gap-4">
         {steps.map(({ path, label, text, icon: Icon }) => (

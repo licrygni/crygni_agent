@@ -1,6 +1,12 @@
 # crygni_agent
 一站式管理agent、大模型、提示词、知识库的平台
 
+## V2.0 · Milvus 向量检索
+
+[本地启动、百炼配置与验收](doc/v2-release.md) · [60 道题逐题对照](doc/v2-results.md)
+
+默认保留关键词。启用向量检索后，可在知识库选择模型、查看进度、重建索引，在编排台保存并发布向量助手。本机 BGE 实测同义改写从 1/15 提升到 12/15，无依据题出现 3 次误命中。已有 V1.0 后端进程需在迁移后重启，也可以按指南使用独立端口。
+
 ## 配置与 DeepSeek
 
 第一次在新机器上运行时，先从 [.env.example](.env.example) 创建本机 `.env` 并填写独立凭据。已存在的配置请保留。使用 `docker compose --env-file .env -f docker/docker-compose.yaml up -d` 启动本机依赖，运行 `python -m alembic upgrade head` 更新表结构。详见[启动与环境配置](doc/first-release.md#本机重启与验证)。
@@ -17,7 +23,9 @@
 
 ## 开发文档
 
-- [版本迭代计划 V1.0–V4.0](doc/iteration-roadmap.md) · [当前练习与验收条件](doc/iteration-roadmap.md#next) · [各版本涉及的接口](doc/backend-api.md#iterations)
+- [V2.0 第二阶段 · 余弦相似度与 Top-K](doc/v2-m2.md)　用 `python -X utf8 -m exercises.lesson_02_vector` 计算相似度，再用 `python -X utf8 -m exercises.lesson_03_topk` 验证员工与 HR 的检索结果。两节练习都使用手工向量。
+- [V2.0 第一阶段 · 检索基线与代码练习](doc/v2-m1.md)　运行 `python -X utf8 -m test.retrieval_baseline` 查看 60 个用例的对照结果。该阶段只需要关键词检索。
+- [版本迭代计划 V1.0–V4.0](doc/iteration-roadmap.md) · [V2.0 开发顺序](doc/iteration-roadmap.md#v2) · [各版本涉及的接口](doc/backend-api.md#iterations)
 - [后端详细设计与 API 接口规范](doc/backend-api.md) · [当前路径对照](doc/backend-api.md#live) · [接口索引](doc/backend-api.md#index) · [第一张任务单 U01](doc/backend-api.md#first-task)
 - [OpenAPI 3.1 目标契约](doc/openapi-target.yaml) 用于设计和模拟。运行中的 FastAPI 服务通过 `/openapi.json` 提供实际接口定义。
 - [学习路线与第一课](doc/learning-roadmap.md)

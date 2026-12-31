@@ -8,7 +8,16 @@ export interface Policy {
   role_ids: number[];
 }
 export const openAccess: Policy = { visibility: "public", role_ids: [] };
+export type RetrievalMode = "keyword" | "vector";
 export interface Kb {
+  embedding_model_id: number | null;
+  active_model_id: number | null;
+  active_index: string | null;
+  index_kind: string | null;
+  vector_status: string;
+  vector_done: number;
+  vector_total: number;
+  vector_error: string | null;
   id: number;
   name: string;
   description: string;
@@ -17,6 +26,7 @@ export interface Kb {
   chunk_count: number;
 }
 export interface Doc {
+  vector_version: string | null;
   id: number;
   file_id: number;
   title: string;
@@ -34,12 +44,14 @@ export interface Hit {
   score: number;
 }
 export interface Model {
+  dimension: number | null;
   id: number;
   name: string;
   kind: string;
   enabled: boolean;
 }
 export interface AgentConfig {
+  mode: RetrievalMode;
   name: string;
   description: string;
   model_id: number;
@@ -57,6 +69,7 @@ export interface Draft {
   published_version: number | null;
 }
 export interface AgentCard {
+  mode: RetrievalMode;
   id: number;
   name: string;
   description: string;

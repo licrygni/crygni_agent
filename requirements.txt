@@ -11,6 +11,7 @@ loguru==0.8.0
 Mako==1.4.3
 MarkupSafe==3.0.4
 minio==7.2.20
+numpy==2.6.0
 packaging==26.3
 pydantic==2.14.3
 pydantic-settings==2.16.3

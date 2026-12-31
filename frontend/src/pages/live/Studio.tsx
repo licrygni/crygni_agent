@@ -20,6 +20,7 @@ const initial: AgentConfig = {
   name: "",
   description: "",
   model_id: 1,
+  mode: "keyword",
   kb_ids: [],
   access: openAccess,
   system_prompt: "依据知识库资料回答，并注明出处。",
@@ -171,6 +172,25 @@ export function LiveStudio() {
               />
             </label>
             <div className="sm:col-span-2 space-y-2">
+              <label className="block space-y-2">
+                <span>检索方式</span>
+                <select
+                  className={selectClass}
+                  value={config.mode}
+                  onChange={(e) => {
+                    const mode = e.target.value === "vector" ? "vector" : "keyword";
+                    update({ mode, score_threshold: mode === "vector" ? 0.54 : 0.55 });
+                  }}
+                >
+                  <option value="keyword">关键词</option>
+                  <option value="vector">向量 · 语义相似度</option>
+                </select>
+              </label>
+              {config.mode === "vector" && (
+                <p className="text-xs text-slate-500">
+                  问题会发送到向量模型。所选库须有可用索引并使用同一模型版本，切换模型后请重新发布。
+                </p>
+              )}
               <h3>关联知识库</h3>
               <div className="flex flex-wrap gap-2">
                 {bases.data?.map((b) => (
@@ -190,7 +210,14 @@ export function LiveStudio() {
                       }
                     />
                     {b.name}
-                    <span className="text-xs text-slate-500">{b.document_count} 份</span>
+                    <span className="text-xs text-slate-500">
+                      {b.document_count} 份
+                      {config.mode === "vector" &&
+                        (b.active_index
+                          ? " · " +
+                            (models.data?.find((m) => m.id === b.active_model_id)?.name || b.index_kind)
+                          : " · 索引未就绪")}
+                    </span>
                   </label>
                 ))}
                 {!bases.data?.length && (
@@ -217,7 +244,7 @@ export function LiveStudio() {
                 type="range"
                 min="0"
                 max="1"
-                step=".05"
+                step=".01"
                 className="w-full"
                 value={config.score_threshold}
                 onChange={(e) => update({ score_threshold: +e.target.value })}

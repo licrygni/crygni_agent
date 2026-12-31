@@ -48,6 +48,7 @@ class VersionRead(BaseModel, from_attributes=True):
 
 
 class AgentCard(BaseModel):
+    mode: str = "keyword"
     id: int
     version: int
     name: str

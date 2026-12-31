@@ -146,4 +146,4 @@ npm.cmd --prefix frontend run build
 
 ## 下一次练习
 
-运行 `python -m pytest test/test_retrieval.py -q`。在[检索测试](../test/test_retrieval.py)中找到 `test_real_evidence_wins_before_top_k`，先观察没有 P8 系数时为什么不能回答，再看增加正确原文后哪条证据胜出。你可以照这个思路写一道“会议室可提前几天预约”和“会议室最多可用几小时”的区分题。固定的 27 道示例题可以留作以后和向量检索对照的基线，不能代替对新资料的独立评测。
+运行 `python -m pytest test/test_retrieval.py -q`。在[检索测试](../test/test_retrieval.py)中找到 `test_real_evidence_wins_before_top_k`，先观察没有 P8 系数时为什么不能回答，再看增加正确原文后哪条证据胜出。接着按 [V2.0 M1 练习](v2-m1.md)区分会议室预约提前量和单次时长，再运行固定题、独立题与权限评测。

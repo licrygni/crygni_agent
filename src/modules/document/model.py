@@ -15,6 +15,7 @@ class Document(BaseModel):
     status: Mapped[str] = mapped_column(String(20), default="queued")
     chunk_size: Mapped[int]
     overlap: Mapped[int]
+    vector_version: Mapped[str | None] = mapped_column(String(40))
     chunk_count: Mapped[int] = mapped_column(default=0)
 
 

@@ -79,7 +79,9 @@ async def prepare(svc, conversation_id, data, key):
 
     model = await get_model(svc.db, config.model_id)
     model_context = context_id(model)
-    results = await RetrievalService(svc.agents.kb).search(config.kb_ids, data.content, config)
+    results = await RetrievalService(svc.agents.kb).search(
+        config.kb_ids, data.content, config, expected_space=version.embedding_space
+    )
     citations = [
         dict(
             index=i,

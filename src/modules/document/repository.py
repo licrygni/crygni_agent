@@ -33,6 +33,7 @@ class DocumentRepository(BaseRepository[Document]):
                     status=doc.status,
                     enabled=doc.enabled,
                     chunk_count=doc.chunk_count,
+                    vector_version=doc.vector_version,
                     updated_at=doc.updated_at,
                     size_bytes=file.size_bytes,
                     media_type=file.media_type,

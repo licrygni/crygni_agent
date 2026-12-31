@@ -35,6 +35,7 @@ export function LiveMarket() {
               </p>
               <div className="flex items-center gap-2 text-blue-600 text-sm">
                 <Badge variant="blue">{c.model_id === 1 ? "原文检索" : "模型问答"}</Badge>
+                {c.mode === "vector" && <Badge variant="emerald">向量</Badge>}
                 <span className="flex-1" />
                 开始对话
                 <ArrowUpRight className="size-4" />

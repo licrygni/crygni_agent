@@ -79,6 +79,14 @@ class Settings(BaseSettings):
     LLM_TIMEOUT: int = 60
     LLM_ALLOWED_BASE_URLS: str = ""
     MODEL_MASTER_KEY: SecretStr = SecretStr("")
+    EMBEDDING_BASE_URL: str = ""
+    EMBEDDING_MODEL: str = "qwen3.7-text-embedding"
+    EMBEDDING_API_KEY: SecretStr = SecretStr("")
+    EMBEDDING_DIMENSION: int = 1024
+    EMBEDDING_REVISION: str = "1"
+    MILVUS_URL: str = "http://127.0.0.1:19530"
+    MILVUS_TOKEN: SecretStr = SecretStr("")
+    MILVUS_INDEX: str = "FLAT"
 
     LOG_LEVEL: str = "INFO"
     LOG_TO_FILE: bool = False

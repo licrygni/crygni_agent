@@ -78,6 +78,10 @@ async def process_task(task_id: int):
             doc.chunk_count = len(blocks)
             task.state = doc.status = "ready"
             task.step = "complete"
+            if doc.enabled:
+                from src.workers.vector_tasks import document_change
+
+                await document_change(db, doc)
     except Exception as exc:
         logger.error("文档任务 {} 在 {} 失败 {}", task_id, step, type(exc).__name__)
         async with SessionLocal() as db, db.begin():

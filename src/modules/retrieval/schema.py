@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class SearchOptions(BaseModel, extra="forbid", str_strip_whitespace=True):
@@ -8,6 +8,12 @@ class SearchOptions(BaseModel, extra="forbid", str_strip_whitespace=True):
     score_threshold: float = Field(0.55, ge=0, le=1)
     mode: Literal["keyword", "vector", "hybrid"] = "keyword"
     rerank_model_id: int | None = None
+
+    @model_validator(mode="after")
+    def mode_default(self):
+        if self.mode == "vector" and "score_threshold" not in self.model_fields_set:
+            self.score_threshold = 0.54
+        return self
 
 
 class Search(SearchOptions):

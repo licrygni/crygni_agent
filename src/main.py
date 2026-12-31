@@ -28,6 +28,7 @@ from src.modules.role.api import legacy as old_role_router
 from src.modules.role.api import router as role_router
 from src.modules.user.api import router as user_router
 from src.workers.document_tasks import recover_tasks
+from src.workers.vector_tasks import recover_vectors
 
 # ========================================
 # 1. 应用生命周期管理
@@ -51,7 +52,7 @@ async def lifespan(app: FastAPI):
 
     logger.info(f"{settings.APP_NAME} 启动... | 使用环境: {settings.APP_ENV}")
 
-    worker = None
+    workers = []
     try:
         # ================================
         # 应用启动阶段
@@ -63,7 +64,7 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"minio 桶创建失败：{e}")
 
-        worker = asyncio.create_task(recover_tasks())
+        workers = [asyncio.create_task(run()) for run in (recover_tasks, recover_vectors)]
         yield
 
     finally:
@@ -73,8 +74,9 @@ async def lifespan(app: FastAPI):
 
         logger.info("正在关闭数据库连接池...")
 
-        if worker:
+        for worker in workers:
             worker.cancel()
+        for worker in workers:
             with suppress(asyncio.CancelledError):
                 await worker
         await redis_pool.disconnect()
@@ -99,7 +101,7 @@ def create_app() -> FastAPI:
     # 创建应用
     app = FastAPI(
         title=settings.APP_NAME,
-        version="1.0.0",
+        version="2.0.0",
         debug=False,
         lifespan=lifespan,
     )

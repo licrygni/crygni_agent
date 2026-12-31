@@ -24,5 +24,6 @@ class AgentVersion(BaseModel):
     version: Mapped[int]
     revision: Mapped[int]
     config: Mapped[dict] = mapped_column(JSON)
+    embedding_space: Mapped[str | None] = mapped_column(String(64))
     note: Mapped[str] = mapped_column(String(200), default="")
     published_at: Mapped[datetime] = mapped_column(server_default=func.now())

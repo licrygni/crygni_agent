@@ -55,8 +55,8 @@ class ModelWrite(Input):
 
     @model_validator(mode="after")
     def ensure_dimension(self):
-        if self.kind == "embedding" and not self.dimension:
-            raise ValueError("请提供向量维度")
+        if self.kind == "embedding" and not 2 <= (self.dimension or 0) <= 32768:
+            raise ValueError("向量维度应为 2 至 32768")
         return self
 
 

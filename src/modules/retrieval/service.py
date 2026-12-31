@@ -1,4 +1,4 @@
-"""关键词检索。先确定用户能看到的原文，再对实际引用的句子打分。"""
+"""检索入口。先确定用户能看到的原文，再对实际引用的句子打分。"""
 
 import heapq
 import re
@@ -22,11 +22,13 @@ _WORDS = re.compile(r"[一-鿿]+|[a-z]+-[0-9]+[a-z0-9_]*|[a-z0-9_]+")
 _BOUNDARY = re.compile(
     r"(?<=[。！？；;!?])|(?<=\.)\s+|(?<=[，,])(?=\s*[A-Za-zＡ-Ｚａ-ｚ]+-?[0-9０-９])"
 )
-_NUMBER = r"[0-9一二三四五六七八九十百两半]+\s*个?\s*"
+_NUMBER = r"(?:[0-9]+(?:\.[0-9]+)?|[一二三四五六七八九十百两半]+)\s*个?\s*"
 _DAYS = re.compile(_NUMBER + r"(?:工作日|天)")
 _DURATION = re.compile(_NUMBER + r"(?:工作日|天|年|月|周|小时|分钟)")
+_ASK_TIME = re.compile(r"(?:几|多少)\s*个?\s*(小时|分钟)")
+_TIME_VALUE = re.compile(r"(?P<lead>提前\s*(?:至少|最多)?\s*)?" + _NUMBER + r"(?P<unit>小时|分钟)")
 _FIELDS = re.compile(r"系数|因子|编号|地点|日期|折现|结转|提前|撤销|遗失")
-_QUALIFIED_FIELD = re.compile(r"[一-鿿]{2}(?:编号|地点|日期)")
+_QUALIFIED_FIELD = re.compile(r"[一-鿿]{2}(?:编号|地点|日期|时长)")
 
 
 def _normalize(text: str) -> str:
@@ -34,9 +36,14 @@ def _normalize(text: str) -> str:
     return text.replace("年休假", "年假").replace("年终奖金", "年终奖").replace("丢了", "遗失")
 
 
+def _clean(text: str) -> str:
+    # “几小时”和“多少个小时”都只保留“小时”，避免把“约几”“个小”计入分母。
+    return _STOP.sub(" ", _ASK_TIME.sub(r" \1", _normalize(text)))
+
+
 def terms(text: str) -> set[str]:
     words = set()
-    for part in _WORDS.findall(_STOP.sub(" ", _normalize(text))):
+    for part in _WORDS.findall(_clean(text)):
         if part.isascii() or len(part) <= 2:
             words.add(part)
         else:
@@ -66,8 +73,13 @@ class KeywordQuery:
     def __init__(self, question: str, keywords: set[str] | None = None):
         self.words = terms(question) if keywords is None else keywords
         self.ids = {w for w in self.words if _IDENTIFIER.fullmatch(w)}
-        cleaned = _STOP.sub(" ", _normalize(question))
+        cleaned = _clean(question)
         self.phrase = cleaned.replace(" ", "").strip("?。")
+        asked = _ASK_TIME.search(question)
+        self.time_unit = asked.group(1) if asked else None
+        if self.time_unit:
+            # “能预约”参与打分，但核对主体时必须匹配“会议室”，不能仅靠“能预约”命中休息室。
+            cleaned = re.sub(r"(?<=[一-鿿])(?:能|可)?\s*预约(?=\s+(?:小时|分钟))", " ", cleaned)
         # “年假可以折现吗”需要同时找到“年假”和“折现”。
         self.groups = [
             terms(p)
@@ -84,15 +96,24 @@ class KeywordQuery:
         self.asks_location = re.search("哪里|哪儿|何处", question)
         self.asks_process = re.search("怎么|如何|怎样", question)
 
-    def supports(self, excerpt: str, tokens: set[str]) -> bool:
+    def supports(self, excerpt: str, tokens: set[str], *, semantic=False) -> bool:
         if not self.ids.issubset(tokens) or not self.fields.issubset(tokens):
             return False
+        # 只问单个明确对象的时长时，不能把另一对象的天数作为证据。
+        if semantic and self.unit and len(self.words) == 1 and not self.words.issubset(tokens):
+            return False
         # 较长的词组只命中一个双字，可能是“设备编号”只命中“编号”。
-        if any(len(group & tokens) < min(2, len(group)) for group in self.groups):
+        if not semantic and any(len(group & tokens) < min(2, len(group)) for group in self.groups):
             return False
         # “发放”和“入职日期”同时出现，仍然不能回答“发放日期”。
         if any(field not in excerpt for field in self.qualified):
             return False
+        if self.time_unit:
+            # 同一句可能同时给出提前量和使用时长，检查“提前”修饰的是哪个数值。
+            return any(
+                m["unit"] == self.time_unit and bool(m["lead"]) == ("提前" in self.fields)
+                for m in _TIME_VALUE.finditer(_normalize(excerpt))
+            )
         return self.unit is None or bool(self.unit.search(excerpt))
 
     def best_match(self, text: str) -> tuple[float, str]:
@@ -145,6 +166,11 @@ def _excerpts(text):
                     break
 
 
+def spans(chunk):
+    # 将句子在分块中的顺序写入 Milvus，查询时从同一份 MySQL 原文恢复摘录。
+    return list(_excerpts(chunk.content)) or [chunk.content[:900]]
+
+
 def best_excerpt(text: str, query: set[str]) -> str:
     return KeywordQuery("", query).best_match(text)[1]
 
@@ -153,10 +179,15 @@ class RetrievalService:
     def __init__(self, kb_service):
         self.kb = kb_service
 
-    async def search(self, kb_ids, query, options):
-        if options.mode != "keyword" or options.rerank_model_id is not None:
-            raise BizException(409, "当前只支持关键词检索")
+    async def search(self, kb_ids, query, options, *, expected_space=None):
+        if options.mode == "hybrid" or options.rerank_model_id is not None:
+            raise BizException(409, "暂未开放混合检索和重排")
         start = perf_counter()
+        if options.mode == "vector":
+            from src.modules.retrieval.semantic import vector_hits
+
+            hits = await vector_hits(self.kb, kb_ids, query, options, expected_space)
+            return Results(hits=hits, elapsed_ms=round((perf_counter() - start) * 1000))
         docs = {d.id: d for d in await self.kb.visible_docs(kb_ids)}
         parsed = KeywordQuery(query)
         best = []

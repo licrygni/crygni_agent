@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Crygni Agent · 后端目标接口（设计草案）
-  version: 0.3.0
-  description: 规划契约，当前可调用接口见应用 /openapi.json。产品迭代见 doc/iteration-roadmap.md。V1.0 只执行关键词检索，向量、混合检索和重排均为预留能力。x-current-path 标识相应的旧地址，x-priority 表示开发优先级。角色与资源范围均由服务端校验。所有例子均使用虚构数据。
+  version: 0.4.0
+  description: 规划契约，当前可调用接口见应用 /openapi.json。产品迭代见 doc/iteration-roadmap.md。V2.0 默认关键词检索，支持显式选择向量。混合检索和重排仍为预留能力。x-current-path 标识相应的旧地址，x-priority 表示开发优先级。角色与资源范围均由服务端校验。所有例子均使用虚构数据。
 servers:
   - url: http://127.0.0.1:8000
     description: 本机后端，P0 方法与路径已接入
@@ -1667,7 +1667,7 @@ paths:
       tags:
         - 知识库与文档授权
       summary: 创建知识库
-      description: 【P0 · 新增】目标权限 kb:manage。当前用户为负责人。重复名称返回 409，首版传非空向量模型 ID 返回 422。
+      description: 【P0 · 新增】目标权限 kb:manage。当前用户为负责人。重复名称或不可用的向量模型返回 409。
       x-priority: P0
       x-permission: kb:manage
       x-design-status: 新增
@@ -2461,7 +2461,7 @@ paths:
       tags:
         - 文档、分块与索引任务
       summary: 处理进度
-      description: 【P0 · 新增】目标权限 kb:manage。按任务所属库限制，终态停止轮询。
+      description: 【P0 · 新增】目标权限 kb:manage。按任务所属库限制，文档处理和库级向量构建分别显示。
       x-priority: P0
       x-permission: kb:manage
       x-design-status: 新增
@@ -2518,7 +2518,7 @@ paths:
       tags:
         - 文档、分块与索引任务
       summary: 重试失败任务
-      description: 【P0 · 新增】目标权限 kb:manage。仅 failed 可重试，新任务递增 attempt。 同一用户与资源下的同一动作，24 小时内重试请复用原幂等键。
+      description: 【P0 · 新增】目标权限 kb:manage。文档失败重试递增 attempt，文档已就绪且向量失败时仅重建索引。 同一用户与资源下的同一动作，24 小时内重试请复用原幂等键。
       x-priority: P0
       x-permission: kb:manage
       x-design-status: 新增
@@ -3037,7 +3037,7 @@ paths:
       tags:
         - 供应商与模型
       summary: 真实连通性测试
-      description: 【P0 · 新增】目标权限 model:manage。首版仅测试原文检索或可用的对话模型。原文模式不外发，对话模型发送固定测试消息，可能产生费用。向量与重排模型暂时只可登记。
+      description: 【P0 · 新增】目标权限 model:manage。对话和向量模型发送固定测试消息，可能产生费用。向量模型额外检查回包维度。
       x-priority: P0
       x-permission: model:manage
       x-design-status: 新增
@@ -3193,7 +3193,7 @@ paths:
       tags:
         - 检索与知识库命中测试
       summary: 检索测试
-      description: 【P0 · 新增】目标权限 kb:read。限制在本库，身份由服务端确定。首版选择 vector、hybrid 或非空重排模型 ID 返回 409。无可见证据返回 200，hits 为空数组。
+      description: 【P0 · 新增】目标权限 kb:read。限制在本库，身份由服务端确定。vector 需有效索引，hybrid 或非空重排模型 ID 返回 409。无可见证据返回 200，hits 为空数组。
       x-priority: P0
       x-permission: kb:read
       x-design-status: 新增
@@ -6320,7 +6320,7 @@ components:
             - type: 'null'
         access:
           $ref: '#/components/schemas/Policy'
-      description: 名称在同一负责人下唯一。首版 embedding_model_id 只能省略或为 null，传入模型 ID 返回 422。绑定向量模型计划在 V2.0 开放。
+      description: 名称在同一负责人下唯一。传入有效的 embedding_model_id 后自动构建索引。
       required:
         - name
         - access
@@ -6342,12 +6342,30 @@ components:
               minimum: 1
               maximum: 9007199254740991
             - type: 'null'
-      description: 首版仅允许修改 name 与 description，传 embedding_model_id 即使为 null 也返回 422。V2.0 拟开放模型切换并校验是否需要重建索引。
+        rebuild:
+          type: boolean
+          default: false
+      description: 省略模型保持绑定，传 null 关闭。切换模型需显式指定 rebuild 为 true。
       minProperties: 1
     KnowledgeBase:
       type: object
       additionalProperties: false
       properties:
+        vector_status:
+          type: string
+          enum: [off, idle, queued, processing, failed, ready]
+        vector_done:
+          type: integer
+        vector_total:
+          type: integer
+        vector_error:
+          type: [string, 'null']
+        active_model_id:
+          type: [integer, 'null']
+        active_index:
+          type: [string, 'null']
+        index_kind:
+          type: [string, 'null']
         can_manage:
           type: boolean
         id:
@@ -6440,6 +6458,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        vector_version:
+          type: [string, 'null']
         id:
           type: integer
           minimum: 1
@@ -6509,6 +6529,17 @@ components:
       type: object
       additionalProperties: false
       properties:
+        vector_status:
+          type: string
+          enum: [off, idle, queued, processing, failed, ready]
+        vector_done:
+          type: integer
+        vector_total:
+          type: integer
+        vector_error:
+          type: [string, 'null']
+        vector_step:
+          type: [string, 'null']
         id:
           type: integer
           minimum: 1
@@ -6896,7 +6927,7 @@ components:
           type: number
           minimum: 0
           maximum: 1
-          default: 0.55
+          description: 省略时，关键词模式取 0.55，向量模式取 0.54。
         mode:
           type: string
           enum:
@@ -7026,7 +7057,7 @@ components:
           type: number
           minimum: 0
           maximum: 1
-          default: 0.55
+          description: 省略时，关键词模式取 0.55，向量模式取 0.54。
         mode:
           type: string
           enum:
@@ -7106,6 +7137,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        mode:
+          type: string
+          enum: [keyword, vector]
         model_id:
           type: integer
         id:

@@ -34,6 +34,7 @@ class DocumentRead(BaseModel):
     status: str
     enabled: bool
     chunk_count: int
+    vector_version: str | None = None
     task_id: int
     updated_at: datetime
 
@@ -45,6 +46,11 @@ class TaskRead(BaseModel, from_attributes=True):
     step: str
     attempt: int
     error_message: str | None
+    vector_status: str = "off"
+    vector_step: str | None = None
+    vector_done: int = 0
+    vector_total: int = 0
+    vector_error: str | None = None
 
 
 class ChunkRead(BaseModel, from_attributes=True):
